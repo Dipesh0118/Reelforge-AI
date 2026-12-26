@@ -29,7 +29,10 @@ from feature_extraction.text_features import (
 from pretrained.base import PretrainedAdapter
 
 
+import threading
+
 _SHARED_OPENCLIP: dict[str, Any] = {}
+_OPENCLIP_LOAD_LOCK = threading.Lock()
 
 
 def _has_cached_openclip_weights() -> bool:
@@ -61,26 +64,40 @@ class CLIPAdapter(PretrainedAdapter):
             self._preprocess = _SHARED_OPENCLIP["preprocess"]
             self._tokenizer = _SHARED_OPENCLIP["tokenizer"]
             return True
-        try:
-            from decision_engine.research_providers import ensure_workspace_env_loaded
+        with _OPENCLIP_LOAD_LOCK:
+            if "model" in _SHARED_OPENCLIP:
+                self._model = _SHARED_OPENCLIP["model"]
+                self._preprocess = _SHARED_OPENCLIP["preprocess"]
+                self._tokenizer = _SHARED_OPENCLIP["tokenizer"]
+                return True
+            try:
+                from decision_engine.research_providers import ensure_workspace_env_loaded
 
-            ensure_workspace_env_loaded()
-            import open_clip  # type: ignore
+                ensure_workspace_env_loaded()
+                # Avoid unnecessary Hugging Face Hub network checks once weights are cached locally
+                if _has_cached_openclip_weights():
+                    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+                import open_clip  # type: ignore
 
-            model, _, preprocess = open_clip.create_model_and_transforms("ViT-B-32", pretrained="laion2b_s34b_b79k")
-            dev = "mps" if self.hardware.mps_available else "cpu"
-            model = model.to(dev).eval()
-            tok = open_clip.get_tokenizer("ViT-B-32")
-            _SHARED_OPENCLIP["model"] = model
-            _SHARED_OPENCLIP["preprocess"] = preprocess
-            _SHARED_OPENCLIP["tokenizer"] = tok
-            _SHARED_OPENCLIP["device"] = dev
-            self._model = model
-            self._preprocess = preprocess
-            self._tokenizer = tok
-            return True
-        except Exception:
-            return False
+                try:
+                    model, _, preprocess = open_clip.create_model_and_transforms("ViT-B-32", pretrained="laion2b_s34b_b79k")
+                except Exception:
+                    # Fallback to online download if local cache was incomplete
+                    os.environ.pop("HF_HUB_OFFLINE", None)
+                    model, _, preprocess = open_clip.create_model_and_transforms("ViT-B-32", pretrained="laion2b_s34b_b79k")
+                dev = "mps" if self.hardware.mps_available else "cpu"
+                model = model.to(dev).eval()
+                tok = open_clip.get_tokenizer("ViT-B-32")
+                _SHARED_OPENCLIP["model"] = model
+                _SHARED_OPENCLIP["preprocess"] = preprocess
+                _SHARED_OPENCLIP["tokenizer"] = tok
+                _SHARED_OPENCLIP["device"] = dev
+                self._model = model
+                self._preprocess = preprocess
+                self._tokenizer = tok
+                return True
+            except Exception:
+                return False
 
     def encode_image_embedding(self, image_path: str | None) -> list[float] | None:
         if not image_path or not os.path.exists(str(image_path)):
