@@ -1,0 +1,362 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-26T11:45:43.601761+00:00",
+  "governance_rule": "Skip datasets with non-commercial, unverified, or URL-only ambiguous rights for commercial training.",
+  "commercial_safe_dataset_ids": [
+    "simulacra_aesthetic_captions",
+    "taste",
+    "rapidata_human_preferences",
+    "visual_genome",
+    "open_images_v7",
+    "vbench",
+    "videoscore",
+    "dover",
+    "clip_benchmark",
+    "imagereward",
+    "pickscore",
+    "hpsv2",
+    "scifact",
+    "common_voice",
+    "librispeech",
+    "vdpd_internal"
+  ],
+  "restricted_or_research_only_ids": [
+    "mit300",
+    "mit1003",
+    "cat2000",
+    "salicon",
+    "coco_search18",
+    "ava",
+    "laion_aesthetics",
+    "pamela",
+    "ms_coco",
+    "flickr30k",
+    "conceptual_captions",
+    "live_vqa",
+    "ucf101",
+    "msr_vtt",
+    "kinetics",
+    "epic_kitchens",
+    "ego4d",
+    "activitynet",
+    "motchallenge",
+    "sciq",
+    "dialogsum",
+    "xsum",
+    "fsd50k"
+  ],
+  "licenses": [
+    {
+      "dataset_id": "mit300",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Academic benchmark only; held-out ground-truth fixations are private."
+    },
+    {
+      "dataset_id": "mit1003",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Research attribution required; confirm individual source image rights."
+    },
+    {
+      "dataset_id": "cat2000",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "20 categories; verify individual image licenses prior to commercial redistribution."
+    },
+    {
+      "dataset_id": "salicon",
+      "license_name": "CC-BY-4.0 (Annotations) / Flickr-Terms (Images)",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Annotations follow MS COCO / SALICON terms; underlying Flickr photos carry per-photo licenses."
+    },
+    {
+      "dataset_id": "coco_search18",
+      "license_name": "Research-MIT-Annotations",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Fixation scanpaths are permissive for research; verify COCO image attribution."
+    },
+    {
+      "dataset_id": "ava",
+      "license_name": "DPChallenge-Mixed-URLs",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Contains URLs/metadata pointing to third-party DPChallenge photos; not commercially redistributable."
+    },
+    {
+      "dataset_id": "laion_aesthetics",
+      "license_name": "CC-BY-4.0 (Metadata Index Only)",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "LAION distributes URL metadata ONLY, never a blanket commercial license for referenced images."
+    },
+    {
+      "dataset_id": "simulacra_aesthetic_captions",
+      "license_name": "MIT / CC0-1.0 (Metadata)",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Verify generated asset terms in SQLite database before commercial use."
+    },
+    {
+      "dataset_id": "pamela",
+      "license_name": "Research-Verify-HF-Card",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Check dataset card before any commercial product training."
+    },
+    {
+      "dataset_id": "taste",
+      "license_name": "Apache-2.0 / Check-HF-Card",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Verify sub-asset license tags in dataset card."
+    },
+    {
+      "dataset_id": "rapidata_human_preferences",
+      "license_name": "CC-BY-4.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Permissive with attribution; inspect card for model-origin metadata."
+    },
+    {
+      "dataset_id": "ms_coco",
+      "license_name": "CC-BY-4.0 (Annotations) / Flickr-Terms (Images)",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Annotations CC-BY-4.0; underlying Flickr images carry heterogeneous licenses (many NC)."
+    },
+    {
+      "dataset_id": "visual_genome",
+      "license_name": "CC-BY-4.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Check YFCC100M / COCO image attribution if redistributing images."
+    },
+    {
+      "dataset_id": "open_images_v7",
+      "license_name": "CC-BY-2.0 / CC-BY-4.0 (Annotations)",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Images are CC-BY-2.0 per Google metadata; maintain photographer attribution records."
+    },
+    {
+      "dataset_id": "flickr30k",
+      "license_name": "Research-NonCommercial-Flickr",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Research-only benchmark due to Flickr user photo restrictions."
+    },
+    {
+      "dataset_id": "conceptual_captions",
+      "license_name": "Google-Data-Terms (URLs Only)",
+      "commercial_use_allowed": false,
+      "attribution_required": false,
+      "auto_download_permitted": false,
+      "restriction_notes": "TSV contains third-party web URLs only; check robots/copyright per URL."
+    },
+    {
+      "dataset_id": "vbench",
+      "license_name": "Apache-2.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Apache-2.0 code & prompt suite."
+    },
+    {
+      "dataset_id": "videoscore",
+      "license_name": "Apache-2.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Review generated video clip source terms."
+    },
+    {
+      "dataset_id": "dover",
+      "license_name": "MIT",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "MIT license for model code & weights."
+    },
+    {
+      "dataset_id": "live_vqa",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Academic research license only."
+    },
+    {
+      "dataset_id": "ucf101",
+      "license_name": "Research-YouTube-Clips",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Academic research benchmark."
+    },
+    {
+      "dataset_id": "msr_vtt",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Microsoft Research benchmark for non-commercial academic evaluation."
+    },
+    {
+      "dataset_id": "clip_benchmark",
+      "license_name": "MIT",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "MIT evaluation harness; sub-datasets obey individual licenses."
+    },
+    {
+      "dataset_id": "imagereward",
+      "license_name": "Apache-2.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Verify DiffusionDB prompt/image sub-terms."
+    },
+    {
+      "dataset_id": "pickscore",
+      "license_name": "MIT / CC0-1.0 (Metadata)",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Inspect Pick-a-Pic v2 card before redistribution."
+    },
+    {
+      "dataset_id": "hpsv2",
+      "license_name": "Apache-2.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Verify generated asset sub-licenses in HPDv2."
+    },
+    {
+      "dataset_id": "kinetics",
+      "license_name": "CC-BY-4.0 (Annotations) / YouTube-URLs",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "YouTube video clips subject to YouTube ToS and creator rights."
+    },
+    {
+      "dataset_id": "epic_kitchens",
+      "license_name": "CC-BY-NC-4.0",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Non-commercial CC-BY-NC-4.0 license."
+    },
+    {
+      "dataset_id": "ego4d",
+      "license_name": "Ego4D-Agreement",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Requires signed Ego4D license agreement; massive storage footprint."
+    },
+    {
+      "dataset_id": "activitynet",
+      "license_name": "MIT (Annotations)",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Annotations MIT; video IDs reference YouTube clips."
+    },
+    {
+      "dataset_id": "motchallenge",
+      "license_name": "CC-BY-NC-SA-3.0",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Non-commercial research license."
+    },
+    {
+      "dataset_id": "sciq",
+      "license_name": "CC-BY-NC-3.0",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "AllenAI CC-BY-NC-3.0; non-commercial research use."
+    },
+    {
+      "dataset_id": "scifact",
+      "license_name": "CC-BY-2.0 / CC-BY-4.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Permissive with attribution."
+    },
+    {
+      "dataset_id": "dialogsum",
+      "license_name": "CC-BY-NC-SA-4.0",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Non-commercial license."
+    },
+    {
+      "dataset_id": "xsum",
+      "license_name": "MIT (Code) / BBC-Research",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "BBC news articles subject to copyright/research-only restrictions."
+    },
+    {
+      "dataset_id": "common_voice",
+      "license_name": "CC0-1.0",
+      "commercial_use_allowed": true,
+      "attribution_required": false,
+      "auto_download_permitted": false,
+      "restriction_notes": "Public domain CC0-1.0."
+    },
+    {
+      "dataset_id": "librispeech",
+      "license_name": "CC-BY-4.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "CC-BY-4.0 commercial-compatible with attribution."
+    },
+    {
+      "dataset_id": "fsd50k",
+      "license_name": "CC-BY-4.0 / CC0 / Per-Clip-Freesound",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "auto_download_permitted": false,
+      "restriction_notes": "Filter out CC-BY-NC clips before any commercial SFX training."
+    },
+    {
+      "dataset_id": "vdpd_internal",
+      "license_name": "Proprietary-Internal",
+      "commercial_use_allowed": true,
+      "attribution_required": false,
+      "auto_download_permitted": true,
+      "restriction_notes": "First-party verified human selections collected from creator reviews."
+    }
+  ]
+}

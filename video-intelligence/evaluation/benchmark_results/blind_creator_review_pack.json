@@ -1,0 +1,548 @@
+{
+  "total_clips": 30,
+  "blind_review_mode": true,
+  "model_scores_hidden": true,
+  "publishable_target_ratio": 0.7,
+  "clips": [
+    {
+      "blind_id": "BLIND-01",
+      "title": "What Happens In 1ms Of HTTPS",
+      "category": "technology",
+      "narrative_structure": "explainer",
+      "visual_style": "hybrid",
+      "duration_sec": 44.9,
+      "mp4_filename": "prod_tech_02.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_tech_02.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-02",
+      "title": "Read Vectorscopes So Skin Tones Never Drift",
+      "category": "educational_tutorial",
+      "narrative_structure": "tutorial",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 35.9,
+      "mp4_filename": "prod_tut_19.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_tut_19.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-03",
+      "title": "Why Scurvy Disappeared After One Sailor Experiment",
+      "category": "history",
+      "narrative_structure": "statistics",
+      "visual_style": "hybrid",
+      "duration_sec": 50.4,
+      "mp4_filename": "prod_hist_30.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_hist_30.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-04",
+      "title": "How Torn QR Codes Still Scan Cleanly",
+      "category": "technology",
+      "narrative_structure": "diagram_concept",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 41.9,
+      "mp4_filename": "prod_diag_09.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_diag_09.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-05",
+      "title": "What If Internet Disappeared Forever",
+      "category": "hypothetical",
+      "narrative_structure": "explainer",
+      "visual_style": "hybrid",
+      "duration_sec": 44.9,
+      "mp4_filename": "prod_hypo_05.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_hypo_05.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-06",
+      "title": "Why 99% Air Aerogel Stops Blowtorches",
+      "category": "science",
+      "narrative_structure": "science",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 37.9,
+      "mp4_filename": "prod_sci_22.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_sci_22.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-07",
+      "title": "Why GPS Fails Without Einstein Relativity",
+      "category": "technology",
+      "narrative_structure": "science_explainer",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 47.9,
+      "mp4_filename": "prod_tech_12.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_tech_12.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-08",
+      "title": "How One Dot Map Ended A London Outbreak",
+      "category": "history",
+      "narrative_structure": "historical_timeline",
+      "visual_style": "hybrid",
+      "duration_sec": 43.9,
+      "mp4_filename": "prod_hist_11.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_hist_11.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-09",
+      "title": "How NASA Wove Code Into Copper Rope",
+      "category": "history",
+      "narrative_structure": "history",
+      "visual_style": "hybrid",
+      "duration_sec": 45.9,
+      "mp4_filename": "prod_hist_18.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_hist_18.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-10",
+      "title": "Why Your Attention Acts Like A Narrow Flashlight",
+      "category": "psychology",
+      "narrative_structure": "metaphor",
+      "visual_style": "animation_heavy",
+      "duration_sec": 29.9,
+      "mp4_filename": "prod_meta_08.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_meta_08.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-11",
+      "title": "How Trees Pump Water Over 300 Feet Up",
+      "category": "science",
+      "narrative_structure": "science",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 41.9,
+      "mp4_filename": "prod_sci_16.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_sci_16.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-12",
+      "title": "Why Your Memory Changes Every Time",
+      "category": "psychology",
+      "narrative_structure": "explainer",
+      "visual_style": "hybrid",
+      "duration_sec": 44.9,
+      "mp4_filename": "prod_psych_01.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_psych_01.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-13",
+      "title": "Why Cold Glass Freezes Hot Water Faster Sometimes",
+      "category": "science",
+      "narrative_structure": "myth_buster",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 39.9,
+      "mp4_filename": "prod_sci_28.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_sci_28.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-14",
+      "title": "How Ancient Printing Cut Book Costs 80 Percent",
+      "category": "history",
+      "narrative_structure": "statistics",
+      "visual_style": "hybrid",
+      "duration_sec": 43.9,
+      "mp4_filename": "prod_hist_24.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_hist_24.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-15",
+      "title": "Why Unfinished Tasks Stay Stuck In Mind",
+      "category": "psychology",
+      "narrative_structure": "psychology",
+      "visual_style": "hybrid",
+      "duration_sec": 29.9,
+      "mp4_filename": "prod_psych_15.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_psych_15.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-16",
+      "title": "What If Humans Needed Zero Sleep Forever",
+      "category": "hypothetical",
+      "narrative_structure": "hypothetical",
+      "visual_style": "hybrid",
+      "duration_sec": 50.4,
+      "mp4_filename": "prod_hypo_20.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_hypo_20.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-17",
+      "title": "Why Seeing Expensive Jackets Tricks Value Judgment",
+      "category": "psychology",
+      "narrative_structure": "myth_buster",
+      "visual_style": "hybrid",
+      "duration_sec": 33.9,
+      "mp4_filename": "prod_psych_27.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_psych_27.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-18",
+      "title": "Why 78% Of SaaS Pricing Has Decoy Tiers",
+      "category": "finance",
+      "narrative_structure": "statistics",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 31.9,
+      "mp4_filename": "prod_stat_07.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_stat_07.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-19",
+      "title": "Why Astronauts Grow 2 Inches In Space",
+      "category": "science",
+      "narrative_structure": "explainer",
+      "visual_style": "hybrid",
+      "duration_sec": 44.9,
+      "mp4_filename": "prod_sci_03.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_sci_03.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-20",
+      "title": "Find Hidden Software Bugs With Git Bisect",
+      "category": "educational_tutorial",
+      "narrative_structure": "tutorial",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 33.9,
+      "mp4_filename": "prod_tut_13.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_tut_13.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-21",
+      "title": "How Active Noise Canceling Erases Jet Roar",
+      "category": "technology",
+      "narrative_structure": "metaphor",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 35.9,
+      "mp4_filename": "prod_tech_29.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_tech_29.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-22",
+      "title": "How One Mistyped Route Hid Half The Web",
+      "category": "technology",
+      "narrative_structure": "statistics",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 43.9,
+      "mp4_filename": "prod_tech_17.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_tech_17.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-23",
+      "title": "Do We Only Use Ten Percent Of Our Brains?",
+      "category": "science",
+      "narrative_structure": "myth_buster",
+      "visual_style": "hybrid",
+      "duration_sec": 27.9,
+      "mp4_filename": "prod_myth_10.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_myth_10.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-24",
+      "title": "What If Earth Stopped Spinning For Two Seconds",
+      "category": "hypothetical",
+      "narrative_structure": "hypothetical",
+      "visual_style": "animation_heavy",
+      "duration_sec": 44.9,
+      "mp4_filename": "prod_hypo_14.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_hypo_14.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-25",
+      "title": "Why Roman Concrete Lasts 2000 Years",
+      "category": "history",
+      "narrative_structure": "explainer",
+      "visual_style": "hybrid",
+      "duration_sec": 44.9,
+      "mp4_filename": "prod_hist_04.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_hist_04.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-26",
+      "title": "What If Sound Travelled At Light Speed",
+      "category": "hypothetical",
+      "narrative_structure": "hypothetical",
+      "visual_style": "animation_heavy",
+      "duration_sec": 41.9,
+      "mp4_filename": "prod_hypo_26.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_hypo_26.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-27",
+      "title": "One CSS Grid Line Killing Fragile Media Queries",
+      "category": "educational_tutorial",
+      "narrative_structure": "tutorial",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 27.9,
+      "mp4_filename": "prod_tut_25.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_tut_25.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-28",
+      "title": "How Vector Search Finds Meaning Not Exact Words",
+      "category": "technology",
+      "narrative_structure": "metaphor",
+      "visual_style": "diagram_heavy",
+      "duration_sec": 39.9,
+      "mp4_filename": "prod_tech_23.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_tech_23.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-29",
+      "title": "Why Showing 24 Jams Cut Store Sales",
+      "category": "psychology",
+      "narrative_structure": "statistics",
+      "visual_style": "hybrid",
+      "duration_sec": 31.9,
+      "mp4_filename": "prod_psych_21.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_psych_21.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    },
+    {
+      "blind_id": "BLIND-30",
+      "title": "3 Prompts Cutting AI Token Waste",
+      "category": "educational_tutorial",
+      "narrative_structure": "explainer",
+      "visual_style": "hybrid",
+      "duration_sec": 44.9,
+      "mp4_filename": "prod_tut_06.mp4",
+      "mp4_path": "/Users/dipeshbhattarai/Downloads/AI VEDIO GENERATOR/video-intelligence/data/evaluation/rendered_benchmark_30/prod_tut_06.mp4",
+      "human_rating": {
+        "publishable": null,
+        "hook_rating_1_to_5": null,
+        "visual_match_1_to_5": null,
+        "caption_readability_1_to_5": null,
+        "audio_finish_1_to_5": null,
+        "reviewer_notes": ""
+      }
+    }
+  ]
+}

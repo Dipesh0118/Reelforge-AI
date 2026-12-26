@@ -1,0 +1,345 @@
+"""Module 1: Script Intelligence Engine (NLP segmentation, intent, claims, M4/M5 predictions)."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any
+
+from datasets.schema import EmotionLabel, SceneRepresentation, StandardScriptRepresentation, VisualCategory
+from feature_extraction.text_features import tokenize_semantic
+from models.specialists import EmotionClassifier, SceneTypeClassifier
+
+_SUBJECT_NOUNS = [
+    "brain", "eye", "eyes", "pupil", "memory", "memories", "child", "childhood", "photograph",
+    "basketball", "court", "glass", "water", "mirror", "reflection", "phone", "smartphone",
+    "whatsapp", "upi", "payment", "atm", "map", "maps", "gps", "satellite", "earth", "city",
+    "hospital", "doctor", "ambulance", "factory", "truck", "ship", "port", "supermarket",
+    "laptop", "keyboard", "programmer", "code", "token", "microchip", "office", "founder",
+    "sun", "sunlight", "beam", "sky", "birds", "ocean", "oceans", "forest", "planet",
+    "darkness", "star", "stars", "galaxy", "frozen", "greenhouse", "greenhouses", "shadow",
+    "coffee", "money", "stock", "clock",
+    "orbital", "station", "astronaut", "space", "orbit", "rocket", "spine", "vertebrae",
+    "discs", "gravity", "microgravity", "heart", "blood", "bone", "skeleton", "squat", "exercise",
+]
+
+
+def _slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+    return slug[:48] or "general_topic"
+
+
+def extract_factual_claims(sentence: str, full_context: str = "") -> tuple[str, list[dict[str, Any]]]:
+    """Distinguishes literal scientific/statistical claims from metaphors or hypotheticals."""
+    s_low = sentence.lower()
+    if re.search(r"\b(imagine|what if|could you|would humanity|suppose|picture this|would you)\b", s_low):
+        return "hypothetical", []
+    if re.search(r"\b(lying to you|stone age|world goes dark|magic|time travel|superpower|spring effect)\b", s_low) and not re.search(
+        r"(\b\d+%|\b(?:\d+|one|two|three|four|five|six|ten|twenty|thirty|sixty|seventy|hundred)\s*(?:percent|seconds|minutes|hours|days|inches|liters)\b)",
+        s_low,
+    ):
+        return "metaphor", []
+
+    claims: list[dict[str, Any]] = []
+    if re.search(
+        r"(\b\d+%|\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|twenty(?:-three)?|thirty|fifty|sixty|seventy|eighty|ninety|hundred)\s*(?:%|percent|seconds|minutes|hours|days|inches|liters|million|billion|x)\b)",
+        s_low,
+    ):
+        claims.append(
+            {
+                "claim": sentence.strip(),
+                "claim_type": "statistical",
+                "evidence_required": True,
+                "verification_status": "needs_source_grounding",
+            }
+        )
+        return "statistical", claims
+
+    if re.search(
+        r"\b(brain reconstructs|neurons?|cortisol|melatonin|dopamine|gps satellites?|radio broadcasts?|hospitals? switch|inattentional blindness|predicts|gravity|vertebrae|spinal discs?|bone mineral density|microgravity)\b",
+        s_low,
+    ):
+        claims.append(
+            {
+                "claim": sentence.strip(),
+                "claim_type": "literal_scientific",
+                "evidence_required": True,
+                "verification_status": "scientifically_plausible_needs_accurate_visual",
+            }
+        )
+        return "literal_scientific", claims
+
+    return "narrative", claims
+
+
+def extract_character_profile(raw_script: str, topic: str) -> dict[str, Any]:
+    """Extracts a consistent recurring character or focal subject profile across scenes."""
+    m = re.search(r"\*\*Main Character:?\*\*\s*([^\n]+)", raw_script, flags=re.I)
+    if m:
+        desc = m.group(1).strip()
+        return {"has_recurring_character": True, "character_description": desc, "continuity_lock": True}
+    low = raw_script.lower()
+    if any(k in low for k in ("person", "narrator", "creator", "doctor", "founder", "child", "player", "mirror")):
+        return {
+            "has_recurring_character": True,
+            "character_description": f"Consistent everyday human subject aligned with '{topic[:48]}'",
+            "continuity_lock": True,
+        }
+    return {"has_recurring_character": False, "character_description": "", "continuity_lock": False}
+
+
+def _detect_structural_flags(sentence: str, full_context: str = "") -> dict[str, Any]:
+    low = f"{sentence} {full_context}".lower()
+    sent_low = sentence.lower()
+    claim_type, _ = extract_factual_claims(sentence, full_context)
+    is_literal_fact = claim_type in ("literal_scientific", "statistical")
+    return {
+        "is_real_world_event": bool(re.search(r"\b(hospital|port|airport|street|shop|supermarket|traffic|cash|market|court|truck)\b", sent_low)),
+        "is_visual_experiment": bool(re.search(r"\b(illusion|count the|did you notice|focus on|optical|mirror|shades|blindness|trick)\b", sent_low)),
+        "contains_statistics": claim_type == "statistical",
+        "explains_scientific_mechanism": bool(re.search(r"\b(brain|neuron|synapse|reconstruct|predict|memory|memories|signal|satellite|sleep|metabolic|cortisol|dopamine)\b", sent_low)),
+        "describes_abstract_concept": bool(re.search(r"\b(reality|future|truth|illusion|connected|time|consciousness|mind|economy|nightmare)\b", sent_low)),
+        "contains_software_steps": bool(re.search(r"\b(whatsapp|app|apps|upi|qr|payment|dashboard|google maps|code|json|api|schema|token|prompt|screen)\b", sent_low)),
+        "contains_factual_claim": is_literal_fact,
+    }
+
+
+def _infer_scene_role(idx: int, total: int, sentence: str, header: str = "") -> str:
+    low = f"{header} {sentence}".lower()
+    if idx == 0 or "hook" in low:
+        return "hook"
+    if idx == total - 1 and any(k in low for k in ("ending", "question", "could you", "how much", "comment", "follow", "survive", "dependent")):
+        return "cta"
+    if "twist" in low or "but wait" in low or "strangely" in low or "bigger shock" in low:
+        return "twist"
+    if "reveal" in low or "here's the scary" in low:
+        return "reveal"
+    if any(k in low for k in ("hospital", "try this", "study", "for example", "experiment", "reconstruct", "aftermath", "eight minutes")):
+        return "scientific_explanation" if any(k in low for k in ("brain", "memory", "reconstruct", "sunlight", "orbit", "gravity")) else "proof"
+    return "build"
+
+
+def _extract_subjects_and_action(sentence: str, topic: str, visual_hint: str = "") -> tuple[str, str | None, str]:
+    tokens = tokenize_semantic(f"{visual_hint} {sentence}".strip())
+    visual_tokens = tokenize_semantic(visual_hint) if visual_hint else []
+    topic_tokens = tokenize_semantic(topic)
+    picked = [t for t in visual_tokens if t in _SUBJECT_NOUNS]
+    for t in tokens:
+        if t in _SUBJECT_NOUNS and t not in picked:
+            picked.append(t)
+    for t in (visual_tokens or tokens):
+        if t not in picked and len(picked) < 3:
+            picked.append(t)
+    if not picked:
+        picked = topic_tokens[:2] or ["visual_subject"]
+
+    primary = picked[0]
+    secondary = picked[1] if len(picked) > 1 else (topic_tokens[0] if topic_tokens and topic_tokens[0] != primary else None)
+
+    verb_match = re.search(
+        r"\b(zooms?|looks?|breaks?|reconstructs?|predicts?|walks?|reaches?|fails?|stops?|disappears?|rotates?|glows?|shows?|fool|trusting|freezes?|vanishes?|travels?|pulls?)\b",
+        f"{visual_hint} {sentence}".lower(),
+    )
+    action = verb_match.group(1) if verb_match else "demonstrates"
+    return primary, secondary, f"{primary}_{action}"
+
+
+def _parse_header_duration(header: str, body: str) -> float | None:
+    for src in (header, body[:240]):
+        m_col = re.search(r"(\d+):(\d{2})\s*[–\-to]+\s*(\d+):(\d{2})", src, flags=re.I)
+        if m_col:
+            d = (int(m_col.group(3)) * 60 + int(m_col.group(4))) - (int(m_col.group(1)) * 60 + int(m_col.group(2)))
+            if 1.8 <= d <= 24.0:
+                return float(round(d, 2))
+        m_sec = re.search(r"(?:\(|\bTime:?\*?\*?\s*|\b)(\d+)\s*[–\-to]+\s*(\d+)\s*(?:s|sec|secs|seconds)\b", src, flags=re.I)
+        if m_sec:
+            d = int(m_sec.group(2)) - int(m_sec.group(1))
+            if 1.8 <= d <= 24.0:
+                return float(round(d, 2))
+    return None
+
+
+def segment_script_sentences(raw_script: str) -> list[dict[str, Any]]:
+    """Supports structured markdown scripts (## SCENE N, ### Scene 1 (0-7 sec), **Visual:**, End with text) OR raw prose."""
+    scene_blocks = re.findall(
+        r"(?:^|\n)\s*#{1,3}\s*(?:\*{1,2})?((?:SCENE\s+\d+|FINAL\s+SCENE)[^\n]*)\n([\s\S]*?)(?=(?:\n\s*#{1,3}\s*(?:\*{1,2})?(?:SCENE\s+\d+|FINAL\s+SCENE|EDITING|Production\s+Instructions?|Production\s+Notes?|Voiceover|Editing)|\Z))",
+        raw_script,
+        flags=re.IGNORECASE,
+    )
+    if scene_blocks:
+        parsed: list[dict[str, Any]] = []
+        for header, body in scene_blocks:
+            vo_m = re.search(
+                r"\*{0,2}Voiceover[^:\n]*:?\*{0,2}\s*\n*\s*([\s\S]*?)(?=(?:\n\s*\*{0,2}(?:Visual(?:s|\s+direction)?|Animation(?:\s+direction)?|On-screen text|End(?:\s+with)?\s*text|Sound(?:\s+effects)?|Time|Production\s+Instructions?)[^:\n]*:?|\n\s*###|\Z))",
+                body,
+                flags=re.I,
+            )
+            vis_m = re.search(
+                r"\*{0,2}(?:Visual(?:s|\s+direction)?|Animation(?:\s+direction)?):?\*{0,2}\s*\n*\s*([\s\S]*?)(?=(?:\n\s*\*{0,2}(?:Voiceover|On-screen text|End(?:\s+with)?\s*text|Sound(?:\s+effects)?|Time|Production\s+Instructions?)[^:\n]*:?|\n\s*###|\Z))",
+                body,
+                flags=re.I,
+            )
+            ost_m = re.search(r"\*{0,2}On-screen text:?\*{0,2}\s*([^\n]+)", body, flags=re.I)
+            end_text_m = re.search(r"End\s+with\s+text\s*:?\*{0,2}\s*\n*\s*[\"“*]*([^\"\n*”]+)", body, flags=re.I)
+
+            raw_vo = vo_m.group(1) if vo_m else body.split("\n")[0]
+            raw_vo = re.sub(
+                r"\s*\*{0,2}(?:Visual(?:s|\s+direction)?|Animation(?:\s+direction)?|On-screen text|End\s+with\s+text|Production\s+Instructions?)\*{0,2}\s*:[\s\S]*$",
+                "",
+                raw_vo,
+                flags=re.I,
+            )
+            narration = re.sub(r"\s+", " ", raw_vo).strip().strip('"“”')
+
+            raw_vis = vis_m.group(1) if vis_m else ""
+            raw_vis = re.sub(r"\s*End\s+with\s+text\s*:[\s\S]*$", "", raw_vis, flags=re.I)
+            visual_direction = re.sub(r"\s+", " ", raw_vis.replace("- ", " ")).strip().strip('"“”')
+
+            on_screen_src = ost_m.group(1) if ost_m else (end_text_m.group(1) if end_text_m else "")
+            on_screen = re.sub(r"[*\"#]", "", on_screen_src).strip()
+            end_screen = re.sub(r"[*\"#]", "", end_text_m.group(1)).strip() if end_text_m else ""
+            parsed_dur = _parse_header_duration(header, body)
+
+            if len(narration) >= 4:
+                parsed.append(
+                    {
+                        "header": header.strip(),
+                        "narration": narration,
+                        "visual_direction": visual_direction,
+                        "on_screen_text": on_screen,
+                        "end_screen_text": end_screen,
+                        "duration_sec": parsed_dur,
+                    }
+                )
+        if parsed:
+            return parsed
+
+    cleaned = re.sub(r"^#[^\n]*\n+|\*\*[^:\n]+:\*\*[^\n]*\n?", "", raw_script, flags=re.MULTILINE).strip()
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", cleaned) if len(s.strip()) > 6]
+    return [
+        {
+            "header": f"SCENE {i+1}",
+            "narration": s,
+            "visual_direction": "",
+            "on_screen_text": "",
+            "end_screen_text": "",
+            "duration_sec": None,
+        }
+        for i, s in enumerate(sentences[:12])
+    ]
+
+
+class ScriptIntelligenceAnalyzer:
+    """Runs M4 (SceneTypeClassifier), M5 (EmotionClassifier), and structured semantic rules."""
+
+    def __init__(self, m4: SceneTypeClassifier, m5: EmotionClassifier) -> None:
+        self.m4 = m4
+        self.m5 = m5
+
+    def analyze(
+        self,
+        script_text: str,
+        topic: str = "",
+        duration_seconds: float = 60.0,
+        platform: str = "instagram_reels",
+        audience: str = "general",
+        style: str = "cinematic_explainer",
+    ) -> StandardScriptRepresentation:
+        first_line = script_text.strip().splitlines()[0] if script_text.strip() else ""
+        inferred_topic = topic.strip() or re.sub(r"[#*]", "", first_line).strip()[:80] or "AI Video Story"
+        segments = segment_script_sentences(script_text)
+        if not segments:
+            segments = [{"header": "SCENE 1", "narration": inferred_topic, "on_screen_text": inferred_topic.upper()[:36]}]
+
+        total = len(segments)
+        slot_dur = round(max(2.2, min(12.0, duration_seconds / max(1, total))), 2)
+        cursor = 0.0
+        scenes: list[SceneRepresentation] = []
+
+        for idx, seg in enumerate(segments):
+            narration = str(seg["narration"])
+            header = str(seg["header"])
+            visual_dir = str(seg.get("visual_direction") or "")
+            flags = _detect_structural_flags(f"{narration} {visual_dir}".strip(), inferred_topic)
+            claim_type, factual_claims = extract_factual_claims(narration, inferred_topic)
+            role = _infer_scene_role(idx, total, narration, header)
+
+            m4_pred = self.m4.predict(f"{inferred_topic}. {visual_dir or narration}", flags)
+            m5_pred = self.m5.predict(f"{role}: {narration}")
+
+            primary_cat = VisualCategory(m4_pred["primary_category"])
+            cand_cats = [VisualCategory(c) for c in m4_pred["candidate_categories"]]
+            emotion = EmotionLabel(m5_pred["emotion"])
+            primary_subj, sec_subj, action = _extract_subjects_and_action(narration, inferred_topic, visual_hint=visual_dir)
+
+            must_have = [primary_subj]
+            if sec_subj and sec_subj != primary_subj:
+                must_have.append(sec_subj)
+
+            on_screen = str(seg.get("on_screen_text") or "").strip() or " ".join(tokenize_semantic(narration)[:4]).upper() or inferred_topic.upper()[:32]
+            seg_dur = float(seg["duration_sec"]) if seg.get("duration_sec") else slot_dur
+            start_t = round(cursor, 2)
+            end_t = round(cursor + seg_dur, 2)
+            cursor = end_t
+
+            conf = round(0.5 * float(m4_pred["confidence"]) + 0.5 * float(m5_pred["confidence"]), 3)
+            rationale = (
+                f"Role='{role}', Emotion='{emotion.value}' (conf={m5_pred['confidence']}), "
+                f"VisualType='{primary_cat.value}' via "
+                f"{'visual_direction' if visual_dir else ('mechanism' if flags['explains_scientific_mechanism'] else 'narrative')} cues."
+            )
+
+            visual_intent_text = visual_dir or f"Show {primary_subj.replace('_', ' ')} matching '{narration[:60]}'"
+
+            scenes.append(
+                SceneRepresentation(
+                    scene_id=f"scene_{idx+1:03d}",
+                    start_time=start_t,
+                    end_time=end_t,
+                    narration=narration,
+                    scene_role=role,  # type: ignore[arg-type]
+                    emotion=emotion,
+                    visual_intent=visual_intent_text,
+                    primary_subject=primary_subj,
+                    secondary_subject=sec_subj,
+                    action=action,
+                    visual_type=primary_cat,
+                    candidate_visual_types=cand_cats,
+                    camera="extreme_close_up" if role == "hook" else "medium_dynamic",
+                    composition="center_subject",
+                    motion="rapid_zoom" if role == "hook" else "smooth_push",
+                    transition_in="hard_cut" if idx == 0 else "whip_cut",
+                    transition_out="glitch" if flags["is_visual_experiment"] else "smooth_fade",
+                    on_screen_text=on_screen[:62],
+                    sound_effects=["bass_drop"] if role in ("hook", "cta") else ["whoosh"],
+                    must_have=must_have,
+                    contains_factual_claim=flags["contains_factual_claim"],
+                    contains_statistics=flags["contains_statistics"],
+                    explains_mechanism=flags["explains_scientific_mechanism"],
+                    is_visual_experiment=flags["is_visual_experiment"],
+                    contains_software_steps=flags["contains_software_steps"],
+                    claim_type=claim_type,
+                    factual_claims=factual_claims,
+                    confidence=conf,
+                    rationale=rationale,
+                )
+            )
+
+        char_profile = extract_character_profile(script_text, inferred_topic)
+        return StandardScriptRepresentation(
+            video_id=f"vid_{uuid.uuid4().hex[:8]}",
+            topic=inferred_topic,
+            topic_slug=_slugify(inferred_topic),
+            aspect_ratio="9:16",
+            duration_seconds=round(cursor, 2),
+            platform=platform,
+            audience=audience,
+            character_profile=char_profile,
+            global_style={
+                "visual_style": style,
+                "lighting": "vibrant_luminous",
+                "character_consistency": char_profile.get("continuity_lock", True),
+                "character_description": char_profile.get("character_description", ""),
+            },
+            scenes=scenes,
+        )

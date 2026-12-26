@@ -1,0 +1,328 @@
+import { execFile } from "child_process";
+import fs from "fs";
+import path from "path";
+import { promisify } from "util";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth";
+import { readEnvBranding } from "@/lib/brand-profile";
+import { callRenderMp4 } from "@/lib/intelligence-client";
+import { readDb, saveProjectVersion, writeDb } from "@/lib/storage";
+import { withResourceSlot } from "@/lib/resource-scheduler";
+import { buildCanonicalTimeline, verifyPreviewExportParity } from "@/lib/timeline";
+import type { FinalQaReport } from "@/types/studio";
+
+const execFileAsync = promisify(execFile);
+
+async function renderMp4LocallyViaVenv(project: Record<string, unknown>, projectId: string) {
+  const intelDir = path.join(process.cwd(), "video-intelligence");
+  const pyExe = path.join(intelDir, ".venv", "bin", "python");
+  const outRel = `/generated/exports/${projectId}.mp4`;
+  const outAbs = path.join(process.cwd(), "public", "generated", "exports", `${projectId}.mp4`);
+  const tmpProjPath = path.join(process.cwd(), "data", "cache", `render_tmp_${projectId}.json`);
+  fs.mkdirSync(path.dirname(tmpProjPath), { recursive: true });
+  fs.writeFileSync(tmpProjPath, JSON.stringify(project), "utf-8");
+
+  try {
+    const pyScript = [
+      "import json, sys",
+      "from pathlib import Path",
+      "from video_renderer import render_project_to_mp4",
+      "from decision_engine.final_qa import inspect_final_mp4",
+      "from decision_engine.parity_inspector import inspect_preview_export_visual_parity",
+      "base_dir = Path(sys.argv[1])",
+      "proj = json.loads(Path(sys.argv[2]).read_text('utf-8'))",
+      "out_p = Path(sys.argv[3])",
+      "rep = render_project_to_mp4(base_dir, proj, out_p)",
+      "rep['visual_parity'] = inspect_preview_export_visual_parity(out_p, proj, rep)",
+      "qa = inspect_final_mp4(out_p, proj, rep)",
+      "print(json.dumps({'render_report': rep, 'final_qa': qa}))",
+    ].join("\n");
+
+    const { stdout } = await execFileAsync(pyExe, ["-c", pyScript, intelDir, tmpProjPath, outAbs], {
+      cwd: intelDir,
+      env: { ...process.env, PYTHONPATH: intelDir },
+      timeout: 180000,
+    });
+    const parsed = JSON.parse(stdout.trim().split("\n").pop() || "{}") as {
+      render_report?: Record<string, unknown>;
+      final_qa?: FinalQaReport;
+    };
+    return {
+      ok: Boolean(parsed.final_qa?.passed ?? true),
+      project_id: projectId,
+      public_url: outRel,
+      render_report: parsed.render_report || {},
+      final_qa: parsed.final_qa,
+      renderedOfflineFallback: true,
+    };
+  } finally {
+    if (fs.existsSync(tmpProjPath)) {
+      try {
+        fs.unlinkSync(tmpProjPath);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+function applyTargetedExportRepair(
+  project: Record<string, unknown> & {
+    targetDurationSec?: number;
+    totalDurationSec?: number;
+    captionPosition?: "lower_safe" | "center_punch";
+    musicMood?: string;
+    brandProfile?: Record<string, unknown>;
+    scenes: Array<{
+      index: number;
+      startSec: number;
+      endSec: number;
+      durationSec: number;
+      headlineText: string;
+      endScreenText?: string;
+      wordTimings?: Array<{ startSec: number; endSec: number; word: string; isEmphasis?: boolean }>;
+    }>;
+  },
+  hardFailures: Array<{ code: string; message?: string }>
+): string[] {
+  const actions: string[] = [];
+  const codes = new Set(hardFailures.map((f) => f.code));
+
+  if (codes.has("DURATION_CONTRACT_FAIL") && project.targetDurationSec && project.targetDurationSec > 0) {
+    const outroSec = (project.brandProfile?.endingStrategy === "narrative_payoff") ? 0 : 2.4;
+    const goal = Math.max(4, project.targetDurationSec - outroSec);
+    const curTotal = Math.max(1, project.scenes.reduce((a, s) => a + s.durationSec, 0));
+    const scale = goal / curTotal;
+    let cursor = 0;
+    project.scenes = project.scenes.map((sc) => {
+      const nextDur = Math.max(2.0, Number((sc.durationSec * scale).toFixed(2)));
+      const nextStart = Number(cursor.toFixed(2));
+      const nextEnd = Number((cursor + nextDur).toFixed(2));
+      cursor = nextEnd;
+      return { ...sc, durationSec: nextDur, startSec: nextStart, endSec: nextEnd };
+    });
+    project.totalDurationSec = Number(cursor.toFixed(2));
+    actions.push(`Rescaled scene timings cleanly toward ${goal.toFixed(1)}s target`);
+  }
+
+  if (codes.has("CAPTION_OVERFLOW") || codes.has("CAPTION_SAFE_AREA_COLLISION")) {
+    project.captionPosition = "lower_safe";
+    project.scenes = project.scenes.map((sc) => ({
+      ...sc,
+      headlineText: (sc.headlineText || "").slice(0, 62).trim(),
+    }));
+    actions.push("Trimmed long caption/headline text to <=62 chars inside lower_safe margin");
+  }
+
+  if (codes.has("AUDIO_CLIPPING") || codes.has("SILENT_AUDIO_TRACK")) {
+    project.musicMood = "warm_ambient";
+    actions.push("Switched music bed to low-gain warm_ambient with -16 LUFS master normalization");
+  }
+
+  if (codes.has("WEAK_EMPTY_ENDING") || codes.has("STATIC_FROZEN_SPAN")) {
+    project.brandProfile = {
+      ...(project.brandProfile || {}),
+      endingStrategy: "branded_card",
+    };
+    if (project.scenes.length > 0) {
+      const last = project.scenes[project.scenes.length - 1];
+      last.endScreenText = last.endScreenText || "FOLLOW FOR PART 2";
+    }
+    actions.push("Enabled high-contrast branded outro payoff card");
+  }
+
+  return actions;
+}
+
+export async function POST(req: NextRequest) {
+  const { response, clientId } = requireAuth(req);
+  if (response) return response;
+
+  try {
+    const body = (await req.json()) as {
+      projectId?: string;
+      allowHumanOverride?: boolean;
+      overrideReason?: string;
+    };
+    const projectId = (body.projectId || "").trim();
+    if (!projectId) {
+      return NextResponse.json({ error: "projectId is required." }, { status: 400 });
+    }
+
+    const db = readDb();
+    const pIdx = db.projects.findIndex((p) => p.id === projectId);
+    if (pIdx === -1) {
+      return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    }
+
+    const project = db.projects[pIdx];
+    if (clientId && project.ownerClientId && project.ownerClientId !== clientId) {
+      return NextResponse.json({ error: "Forbidden: project belongs to another client." }, { status: 403 });
+    }
+
+    // Milestone 1: Enforce strict scene approval state machine before MP4 export
+    const unapprovedScenes = project.scenes.filter(
+      (s) => s.approvalStatus !== "approved" && !s.humanApprovedOverride
+    );
+    if (unapprovedScenes.length > 0 && !(body.allowHumanOverride && body.overrideReason?.trim())) {
+      return NextResponse.json(
+        {
+          error: `${unapprovedScenes.length} scene(s) are not approved for export (${unapprovedScenes.map((s) => `#${s.index + 1}:${s.approvalStatus || "pending"}`).join(", ")}). Approve all scenes in Scene Review or supply an explicit auditable override reason.`,
+          blockedByApprovalGate: true,
+          unapprovedSceneIndices: unapprovedScenes.map((s) => s.index),
+        },
+        { status: 409 }
+      );
+    }
+
+    // Asset Rights & Copyright Compliance Gate: block non-commercial/unknown commercial rights on exported media unless overridden
+    const restrictedRightsViolations: Array<{ sceneIndex: number; assetId: string; source: string; license: string; status: string }> = [];
+    for (const scene of project.scenes) {
+      for (const img of scene.sceneImages || []) {
+        if (img.rights && (!img.rights.commercialAllowed || img.rights.status === "NON_COMMERCIAL_RESTRICTED" || img.rights.status === "UNKNOWN_LICENSE")) {
+          restrictedRightsViolations.push({
+            sceneIndex: scene.index,
+            assetId: img.rights.assetId || img.url || `scene_${scene.index}`,
+            source: img.rights.provider || img.source,
+            license: img.rights.license,
+            status: img.rights.status,
+          });
+        }
+      }
+    }
+    if (restrictedRightsViolations.length > 0 && !(body.allowHumanOverride && body.overrideReason?.trim())) {
+      return NextResponse.json(
+        {
+          error: `${restrictedRightsViolations.length} visual asset(s) failed commercial license clearance (${restrictedRightsViolations.map((v) => `Scene #${v.sceneIndex + 1}:${v.license}`).join(", ")}). Replace asset or record an explicit human rights override.`,
+          blockedByRightsGate: true,
+          rightsViolations: restrictedRightsViolations,
+        },
+        { status: 409 }
+      );
+    }
+
+    const recordedRightsOverrides =
+      restrictedRightsViolations.length > 0 && body.allowHumanOverride && body.overrideReason?.trim()
+        ? restrictedRightsViolations.map((v) => ({
+            assetId: v.assetId,
+            approvedBy: clientId || "creator",
+            reason: body.overrideReason!.trim(),
+            approvedAt: new Date().toISOString(),
+          }))
+        : [];
+
+    let workingProject = JSON.parse(JSON.stringify(project)) as typeof project;
+    let projectWithTimeline = {
+      ...workingProject,
+      envBranding: readEnvBranding(),
+      canonicalTimeline: buildCanonicalTimeline(workingProject),
+    };
+
+    // Always capture a pre-export restore snapshot so a creator can roll back even after a failed export
+    saveProjectVersion(project, "Pre-export snapshot");
+
+    const repairAttempts: Array<{ attempt: number; failedCodes: string[]; actions: string[]; failedRenderUrl?: string }> = [];
+    let renderOut: Record<string, unknown> = {};
+    let finalQa: FinalQaReport | undefined;
+    let prevFailureSignature = "";
+
+    await withResourceSlot("export", async () => {
+      for (let pass = 0; pass <= 2; pass++) {
+        try {
+          renderOut = await callRenderMp4(projectWithTimeline as unknown as Record<string, unknown>);
+        } catch {
+          renderOut = await renderMp4LocallyViaVenv(projectWithTimeline as unknown as Record<string, unknown>, projectId);
+        }
+        finalQa = renderOut.final_qa as FinalQaReport | undefined;
+        if (!finalQa || finalQa.passed || pass === 2) {
+          break;
+        }
+
+        // Preserve the failed render artifact & stop if exact same failure signature repeats across retries
+        const curSignature = (finalQa.hardFailures || []).map((f) => f.code).sort().join(",");
+        let archivedRel: string | undefined;
+        const srcMp4 = path.join(process.cwd(), "public", "generated", "exports", `${projectId}.mp4`);
+        if (fs.existsSync(srcMp4)) {
+          archivedRel = `/generated/exports/${projectId}_failed_pass${pass + 1}.mp4`;
+          try {
+            fs.copyFileSync(srcMp4, path.join(process.cwd(), "public", archivedRel.slice(1)));
+          } catch {
+            archivedRel = undefined;
+          }
+        }
+        if (prevFailureSignature && prevFailureSignature === curSignature) {
+          break;
+        }
+        prevFailureSignature = curSignature;
+
+        if (pass === 0) {
+          saveProjectVersion(project, "Pre-export auto-repair baseline");
+        }
+
+        const actions = applyTargetedExportRepair(
+          workingProject as unknown as Parameters<typeof applyTargetedExportRepair>[0],
+          finalQa.hardFailures || []
+        );
+        if (actions.length === 0) {
+          break;
+        }
+        repairAttempts.push({
+          attempt: pass + 1,
+          failedCodes: (finalQa.hardFailures || []).map((f) => f.code),
+          actions,
+          failedRenderUrl: archivedRel,
+        });
+        projectWithTimeline = {
+          ...workingProject,
+          envBranding: readEnvBranding(),
+          canonicalTimeline: buildCanonicalTimeline(workingProject),
+        };
+      }
+    });
+
+    db.projects[pIdx] = {
+      ...projectWithTimeline,
+      finalQaReport: finalQa,
+      rightsOverrides: [...(project.rightsOverrides || []), ...recordedRightsOverrides],
+      exportedCount: (project.exportedCount || 0) + (finalQa && !finalQa.passed ? 0 : 1),
+      executionHistory: [
+        ...(project.executionHistory || []),
+        ...(repairAttempts.length > 0
+          ? [{ timestamp: new Date().toISOString(), stage: "AUTO_REPAIR_QA", message: `Applied ${repairAttempts.length} automatic repair pass(es): ${repairAttempts.map((r) => r.actions.join("; ")).join(" | ")}` }]
+          : []),
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+    writeDb(db);
+
+    const parityReport = verifyPreviewExportParity(
+      projectWithTimeline,
+      (renderOut.render_report as Record<string, unknown>) || {}
+    );
+
+    if (finalQa && !finalQa.passed && !(body.allowHumanOverride && body.overrideReason?.trim())) {
+      return NextResponse.json(
+        {
+          error: `Final MP4 QA failed (${finalQa.hardFailures.map((f) => f.code).join(", ")}) after ${repairAttempts.length} repair attempt(s).`,
+          blockedByFinalQa: true,
+          repairAttempts,
+          parityReport,
+          ...renderOut,
+        },
+        { status: 422 }
+      );
+    }
+
+    return NextResponse.json({
+      ...renderOut,
+      repairAttempts,
+      parityReport,
+      project: db.projects[pIdx],
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "MP4 export failed" },
+      { status: 500 }
+    );
+  }
+}

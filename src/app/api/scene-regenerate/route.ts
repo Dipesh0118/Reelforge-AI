@@ -1,0 +1,300 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth";
+import { computeWordTimings } from "@/lib/rl-engine";
+import {
+  ConcurrencyConflictError,
+  readDb,
+  saveProjectVersion,
+  withProjectWriteLock,
+  writeDb,
+} from "@/lib/storage";
+import { buildCanonicalTimeline, EXPORT_PLATFORM_PROFILES } from "@/lib/timeline";
+import { regenerateSingleSceneVisual } from "@/lib/visual-fetcher";
+import { synthesizeSceneVoiceover } from "@/lib/voiceover-engine";
+import type { AnimationPreset, PlatformTarget, VideoScene } from "@/types/studio";
+
+function recomputeTimelineCursors(scenes: VideoScene[]): { scenes: VideoScene[]; totalDurationSec: number } {
+  let cursor = 0;
+  const next = scenes.map((sc, idx) => {
+    const dur = Math.max(1.5, Number(sc.durationSec || 4.0));
+    const startSec = Number(cursor.toFixed(2));
+    const endSec = Number((cursor + dur).toFixed(2));
+    cursor = endSec;
+    const prevStart = sc.startSec || 0;
+    const delta = startSec - prevStart;
+    const wordTimings =
+      sc.wordTimings && sc.wordTimings.length > 0
+        ? sc.wordTimings.map((wt) => ({
+            ...wt,
+            startSec: Number((wt.startSec + delta).toFixed(3)),
+            endSec: Number((wt.endSec + delta).toFixed(3)),
+          }))
+        : computeWordTimings(sc.voiceoverText, startSec, dur, sc.emphasisWords || []);
+    return {
+      ...sc,
+      index: idx,
+      startSec,
+      endSec,
+      durationSec: dur,
+      wordTimings,
+    };
+  });
+  return { scenes: next, totalDurationSec: Number(cursor.toFixed(2)) };
+}
+
+export async function POST(req: NextRequest) {
+  const { response, clientId } = requireAuth(req);
+  if (response) return response;
+
+  try {
+    const body = (await req.json()) as {
+      projectId?: string;
+      sceneId?: string;
+      mode?: "visual" | "narration" | "animation" | "reorder" | "lock" | "update" | "export_profile";
+      direction?: "up" | "down";
+      headlineText?: string;
+      voiceoverText?: string;
+      visualPrompt?: string;
+      endScreenText?: string;
+      durationSec?: number;
+      refreshVisual?: boolean;
+      reSyncAudio?: boolean;
+      animation?: AnimationPreset;
+      exportProfile?: PlatformTarget;
+      expectedRevision?: number;
+      expectedUpdatedAt?: string;
+    };
+
+    const projectId = (body.projectId || "").trim();
+    if (!projectId) {
+      return NextResponse.json({ error: "projectId is required" }, { status: 400 });
+    }
+
+    return await withProjectWriteLock(projectId, async () => {
+      const db = readDb(clientId);
+      const pIdx = db.projects.findIndex((p) => p.id === projectId);
+      if (pIdx === -1) {
+        return NextResponse.json({ error: "Project not found" }, { status: 404 });
+      }
+      const project = db.projects[pIdx];
+      if (
+        body.expectedRevision !== undefined &&
+        (project.revision || 0) !== body.expectedRevision
+      ) {
+        throw new ConcurrencyConflictError(
+          `Stale project revision ${body.expectedRevision}; latest is ${project.revision || 0}.`
+        );
+      }
+      if (body.expectedUpdatedAt && project.updatedAt !== body.expectedUpdatedAt) {
+        throw new ConcurrencyConflictError(
+          `Project modified concurrently (expected ${body.expectedUpdatedAt}, found ${project.updatedAt}).`
+        );
+      }
+      saveProjectVersion(project, `Before ${body.mode || "scene_edit"}`);
+
+      if (body.mode === "export_profile" && body.exportProfile) {
+        const prof = EXPORT_PLATFORM_PROFILES[body.exportProfile];
+        const updated = {
+          ...project,
+          platform: body.exportProfile,
+          exportProfile: body.exportProfile,
+          revision: (project.revision || 0) + 1,
+          brandProfile: project.brandProfile
+            ? {
+                ...project.brandProfile,
+                safeAreaTopPx: prof.safeAreaTopPx,
+                safeAreaBottomPx: prof.safeAreaBottomPx,
+              }
+            : project.brandProfile,
+          updatedAt: new Date().toISOString(),
+        };
+        updated.canonicalTimeline = buildCanonicalTimeline(updated);
+        db.projects[pIdx] = updated;
+        writeDb(db);
+        return NextResponse.json({ project: updated });
+      }
+
+      const sceneId = (body.sceneId || "").trim();
+      const sIdx = project.scenes.findIndex((s) => s.id === sceneId);
+      if (sIdx === -1) {
+        return NextResponse.json({ error: "Scene not found in project" }, { status: 404 });
+      }
+
+      const scenes = [...project.scenes];
+      const target = scenes[sIdx];
+
+      if (body.mode === "lock") {
+        scenes[sIdx] = { ...target, lockedByUser: !target.lockedByUser };
+      } else if (body.mode === "reorder") {
+        const swapIdx = body.direction === "up" ? sIdx - 1 : sIdx + 1;
+        if (swapIdx < 0 || swapIdx >= scenes.length) {
+          return NextResponse.json({ error: "Cannot move scene beyond timeline boundary" }, { status: 400 });
+        }
+        if (target.lockedByUser || scenes[swapIdx].lockedByUser) {
+          return NextResponse.json({ error: "Unlock both scenes before reordering" }, { status: 409 });
+        }
+        const tmp = scenes[swapIdx];
+        scenes[swapIdx] = target;
+        scenes[sIdx] = tmp;
+      } else if (body.mode === "visual") {
+        const refreshed = await regenerateSingleSceneVisual(target, project.title);
+        scenes[sIdx] = {
+          ...refreshed.scene,
+          regenerationCount: (target.regenerationCount || 0) + 1,
+          approvalStatus: "approved",
+          humanApprovedOverride: {
+            approvedBy: clientId || "creator",
+            reason: "Targeted single-scene visual refresh",
+            timestamp: new Date().toISOString(),
+          },
+        };
+      } else if (body.mode === "narration") {
+        const nextText = (body.voiceoverText ?? target.voiceoverText).trim();
+        const synth = await synthesizeSceneVoiceover({
+          sceneId: `${target.id}_regen_${Date.now().toString(36)}`,
+          text: nextText,
+          emphasisWords: target.emphasisWords,
+          mood: project.voiceover.mood,
+          speed: project.voiceover.speed,
+        });
+        const nextDur =
+          synth.durationSec && synth.durationSec > 1.2
+            ? Number((synth.durationSec + 0.12).toFixed(2))
+            : Math.max(2.0, Number(body.durationSec || target.durationSec));
+        const timings =
+          synth.wordTimings && synth.wordTimings.length > 0
+            ? synth.wordTimings.map((wt) => ({
+                ...wt,
+                startSec: Number(((target.startSec || 0) + wt.startSec).toFixed(3)),
+                endSec: Number(((target.startSec || 0) + wt.endSec).toFixed(3)),
+              }))
+            : computeWordTimings(nextText, target.startSec || 0, nextDur, target.emphasisWords || []);
+        scenes[sIdx] = {
+          ...target,
+          voiceoverText: nextText,
+          audioUrl: synth.audioUrl ?? target.audioUrl,
+          audioDurationSec: synth.durationSec ?? target.audioDurationSec,
+          durationSec: nextDur,
+          wordTimings: timings,
+        };
+      } else if (body.mode === "animation") {
+        const presets: AnimationPreset[] = [
+          "ken_burns_zoom",
+          "cinematic_push",
+          "parallax_pan_right",
+          "parallax_pan_left",
+          "whip_zoom_punch",
+          "floating_3d_tilt",
+          "glitch_pulse",
+        ];
+        const nextAnim =
+          body.animation || presets[(presets.indexOf(target.animation) + 1) % presets.length];
+        scenes[sIdx] = {
+          ...target,
+          animation: nextAnim,
+          motionIntensity: Math.min(2.0, Math.max(0.7, Number((target.motionIntensity + 0.15).toFixed(2)))),
+        };
+      } else {
+        const nextHeadline = body.headlineText !== undefined ? body.headlineText.trim() : target.headlineText;
+        const nextVo = body.voiceoverText !== undefined ? body.voiceoverText.trim() : target.voiceoverText;
+        const nextVisual = body.visualPrompt !== undefined ? body.visualPrompt.trim() : target.visualPrompt;
+        const nextEndScreen = body.endScreenText !== undefined ? body.endScreenText.trim() : target.endScreenText;
+        const voChanged = nextVo !== target.voiceoverText;
+        const visualChanged = nextVisual !== target.visualPrompt;
+
+        let nextAudioUrl = target.audioUrl;
+        let nextAudioDur = target.audioDurationSec;
+        let nextDur =
+          body.durationSec !== undefined ? Math.max(1.5, Number(body.durationSec)) : target.durationSec;
+        let nextTimings = target.wordTimings;
+
+        if (voChanged || body.reSyncAudio) {
+          const synth = await synthesizeSceneVoiceover({
+            sceneId: `${target.id}_edit_${Date.now().toString(36)}`,
+            text: nextVo,
+            emphasisWords: target.emphasisWords,
+            mood: project.voiceover.mood,
+            speed: project.voiceover.speed,
+          });
+          if (synth.audioUrl) nextAudioUrl = synth.audioUrl;
+          if (synth.durationSec && synth.durationSec > 1.2) {
+            nextAudioDur = synth.durationSec;
+            if (body.durationSec === undefined) {
+              nextDur = Number((synth.durationSec + 0.12).toFixed(2));
+            }
+          }
+          nextTimings =
+            synth.wordTimings && synth.wordTimings.length > 0
+              ? synth.wordTimings.map((wt) => ({
+                  ...wt,
+                  startSec: Number(((target.startSec || 0) + wt.startSec).toFixed(3)),
+                  endSec: Number(((target.startSec || 0) + wt.endSec).toFixed(3)),
+                }))
+              : computeWordTimings(nextVo, target.startSec || 0, nextDur, target.emphasisWords || []);
+        } else if (body.durationSec !== undefined) {
+          nextTimings = computeWordTimings(nextVo, target.startSec || 0, nextDur, target.emphasisWords || []);
+        }
+
+        const extractedKw = visualChanged
+          ? nextVisual
+              .toLowerCase()
+              .replace(/[^a-z0-9\s]/g, " ")
+              .split(/\s+/)
+              .filter((w) => w.length > 2)
+              .slice(0, 4)
+              .join(" ")
+          : target.searchKeywords;
+
+        let editedScene: VideoScene = {
+          ...target,
+          headlineText: nextHeadline,
+          voiceoverText: nextVo,
+          visualPrompt: nextVisual,
+          animationNotes: visualChanged && nextVisual ? [nextVisual] : target.animationNotes,
+          searchKeywords: extractedKw || target.searchKeywords,
+          subQueries: visualChanged && nextVisual ? [nextVisual.slice(0, 60)] : target.subQueries,
+          endScreenText: nextEndScreen || undefined,
+          audioUrl: nextAudioUrl,
+          audioDurationSec: nextAudioDur,
+          durationSec: nextDur,
+          wordTimings: nextTimings,
+        };
+
+        if (body.refreshVisual) {
+          const refreshed = await regenerateSingleSceneVisual(editedScene, project.title);
+          editedScene = {
+            ...refreshed.scene,
+            regenerationCount: (target.regenerationCount || 0) + 1,
+          };
+        }
+        scenes[sIdx] = editedScene;
+      }
+
+      const recomputed = recomputeTimelineCursors(scenes);
+      const updatedProject = {
+        ...project,
+        revision: (project.revision || 0) + 1,
+        scenes: recomputed.scenes,
+        totalDurationSec: recomputed.totalDurationSec,
+        updatedAt: new Date().toISOString(),
+      };
+      updatedProject.canonicalTimeline = buildCanonicalTimeline(updatedProject);
+      db.projects[pIdx] = updatedProject;
+      writeDb(db);
+
+      return NextResponse.json({
+        project: updatedProject,
+        mode: body.mode || "update",
+        sceneId,
+      });
+    });
+  } catch (err) {
+    if (err instanceof ConcurrencyConflictError) {
+      return NextResponse.json({ error: err.message, conflict: true }, { status: 409 });
+    }
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Scene regeneration failed" },
+      { status: 500 }
+    );
+  }
+}

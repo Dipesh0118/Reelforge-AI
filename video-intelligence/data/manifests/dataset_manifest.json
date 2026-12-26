@@ -1,0 +1,932 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-26T11:45:43.601761+00:00",
+  "auto_download_global_enabled": false,
+  "total_datasets": 39,
+  "categories": [
+    "audio_synchronization",
+    "human_visual_attention",
+    "image_aesthetics",
+    "image_understanding",
+    "proprietary_human_feedback",
+    "scene_motion",
+    "script_understanding",
+    "text_image_alignment",
+    "video_quality"
+  ],
+  "datasets": [
+    {
+      "dataset_id": "mit300",
+      "name": "MIT300 Saliency Benchmark",
+      "category": "human_visual_attention",
+      "priority": "high",
+      "official_url": "https://saliency.mit.edu/datasets.html",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 0.4,
+      "splits_available": [
+        "test_benchmark"
+      ],
+      "supported_tasks": [
+        "fixation_prediction",
+        "saliency_evaluation"
+      ],
+      "commercial_restriction_notes": "Academic benchmark only; held-out ground-truth fixations are private.",
+      "download_instructions": "Submit evaluation request via MIT/Tuebingen Saliency Benchmark portal."
+    },
+    {
+      "dataset_id": "mit1003",
+      "name": "MIT1003 Eye-Tracking Dataset",
+      "category": "human_visual_attention",
+      "priority": "high",
+      "official_url": "https://people.csail.mit.edu/tjudd/WherePeopleLook/index.html",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 0.6,
+      "splits_available": [
+        "train",
+        "val"
+      ],
+      "supported_tasks": [
+        "saliency_prediction",
+        "fixation_maps"
+      ],
+      "commercial_restriction_notes": "Research attribution required; confirm individual source image rights.",
+      "download_instructions": "Download archive manually from MIT CSAIL WherePeopleLook page."
+    },
+    {
+      "dataset_id": "cat2000",
+      "name": "CAT2000 Saliency Dataset",
+      "category": "human_visual_attention",
+      "priority": "high",
+      "official_url": "https://saliency.mit.edu/datasets.html",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 1.8,
+      "splits_available": [
+        "train",
+        "test"
+      ],
+      "supported_tasks": [
+        "category_visual_attention",
+        "saliency_maps"
+      ],
+      "commercial_restriction_notes": "20 categories; verify individual image licenses prior to commercial redistribution.",
+      "download_instructions": "Obtain manually from MIT Saliency portal after accepting terms."
+    },
+    {
+      "dataset_id": "salicon",
+      "name": "SALICON (MS COCO Mouse-Contingent Attention)",
+      "category": "human_visual_attention",
+      "priority": "high",
+      "official_url": "https://salicon.net/",
+      "license_name": "CC-BY-4.0 (Annotations) / Flickr-Terms (Images)",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 5.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "visual_attention",
+        "saliency_heatmap"
+      ],
+      "commercial_restriction_notes": "Annotations follow MS COCO / SALICON terms; underlying Flickr photos carry per-photo licenses.",
+      "download_instructions": "Download SALICON annotations via official challenge site + MS COCO 2014 images."
+    },
+    {
+      "dataset_id": "coco_search18",
+      "name": "COCO-Search18 Goal-Directed Visual Search",
+      "category": "human_visual_attention",
+      "priority": "medium",
+      "official_url": "https://www-users.cs.umn.edu/~qzhao/papers/COCO-Search18/",
+      "license_name": "Research-MIT-Annotations",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 1.2,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "scanpath_prediction",
+        "target_search_attention"
+      ],
+      "commercial_restriction_notes": "Fixation scanpaths are permissive for research; verify COCO image attribution.",
+      "download_instructions": "Download annotation JSONs from Stony Brook / UMN repository."
+    },
+    {
+      "dataset_id": "ava",
+      "name": "AVA (Aesthetic Visual Analysis)",
+      "category": "image_aesthetics",
+      "priority": "very_high",
+      "official_url": "https://huggingface.co/datasets/TPagent/AVA",
+      "license_name": "DPChallenge-Mixed-URLs",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": false,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 35.0,
+      "splits_available": [
+        "train",
+        "test"
+      ],
+      "supported_tasks": [
+        "aesthetic_rating_distribution",
+        "photography_style"
+      ],
+      "commercial_restriction_notes": "Contains URLs/metadata pointing to third-party DPChallenge photos; not commercially redistributable.",
+      "download_instructions": "Download metadata CSV manually; resolve only explicitly licensed subsets."
+    },
+    {
+      "dataset_id": "laion_aesthetics",
+      "name": "LAION-Aesthetics Metadata Index",
+      "category": "image_aesthetics",
+      "priority": "very_high",
+      "official_url": "https://projects.laion.ai/laion-datasets/laion-aesthetic.html",
+      "license_name": "CC-BY-4.0 (Metadata Index Only)",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": false,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 60.0,
+      "splits_available": [
+        "index"
+      ],
+      "supported_tasks": [
+        "aesthetic_scoring",
+        "aesthetic_filtering"
+      ],
+      "commercial_restriction_notes": "LAION distributes URL metadata ONLY, never a blanket commercial license for referenced images.",
+      "download_instructions": "Inspect LAION parquet metadata; filter strictly by verified permissive image URL licenses."
+    },
+    {
+      "dataset_id": "simulacra_aesthetic_captions",
+      "name": "Simulacra Aesthetic Captions",
+      "category": "image_aesthetics",
+      "priority": "high",
+      "official_url": "https://github.com/crowsonkb/simulacra-aesthetic-models",
+      "license_name": "MIT / CC0-1.0 (Metadata)",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 12.0,
+      "splits_available": [
+        "train",
+        "val"
+      ],
+      "supported_tasks": [
+        "ai_image_aesthetic_rating",
+        "prompt_quality"
+      ],
+      "commercial_restriction_notes": "Verify generated asset terms in SQLite database before commercial use.",
+      "download_instructions": "Clone official repository and review metadata database terms."
+    },
+    {
+      "dataset_id": "pamela",
+      "name": "PAMELA Personalized Aesthetics",
+      "category": "image_aesthetics",
+      "priority": "high",
+      "official_url": "https://huggingface.co/datasets/bethgelab/PAMELA",
+      "license_name": "Research-Verify-HF-Card",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 4.0,
+      "splits_available": [
+        "train",
+        "test"
+      ],
+      "supported_tasks": [
+        "personalized_aesthetic_preference"
+      ],
+      "commercial_restriction_notes": "Check dataset card before any commercial product training.",
+      "download_instructions": "Download via Hugging Face datasets with explicit config opt-in."
+    },
+    {
+      "dataset_id": "taste",
+      "name": "TASTE (Prompt Faithfulness & Hallucination)",
+      "category": "image_aesthetics",
+      "priority": "very_high",
+      "official_url": "https://huggingface.co/datasets/purvanshi/TASTE",
+      "license_name": "Apache-2.0 / Check-HF-Card",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 8.0,
+      "splits_available": [
+        "train",
+        "val"
+      ],
+      "supported_tasks": [
+        "prompt_faithfulness",
+        "hallucination_detection",
+        "pairwise_preference"
+      ],
+      "commercial_restriction_notes": "Verify sub-asset license tags in dataset card.",
+      "download_instructions": "Fetch via Hugging Face datasets after manifest audit."
+    },
+    {
+      "dataset_id": "rapidata_human_preferences",
+      "name": "Rapidata Human Style Preferences",
+      "category": "image_aesthetics",
+      "priority": "high",
+      "official_url": "https://huggingface.co/datasets/Rapidata/human-style-preferences-images",
+      "license_name": "CC-BY-4.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 14.0,
+      "splits_available": [
+        "train"
+      ],
+      "supported_tasks": [
+        "pairwise_preference",
+        "human_ranking"
+      ],
+      "commercial_restriction_notes": "Permissive with attribution; inspect card for model-origin metadata.",
+      "download_instructions": "Download explicitly via Hugging Face Hub with audit flag."
+    },
+    {
+      "dataset_id": "ms_coco",
+      "name": "MS COCO 2017",
+      "category": "image_understanding",
+      "priority": "very_high",
+      "official_url": "https://cocodataset.org/",
+      "license_name": "CC-BY-4.0 (Annotations) / Flickr-Terms (Images)",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 25.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "object_detection",
+        "segmentation",
+        "image_captioning"
+      ],
+      "commercial_restriction_notes": "Annotations CC-BY-4.0; underlying Flickr images carry heterogeneous licenses (many NC).",
+      "download_instructions": "Use official cocodataset.org download links manually after license filtering."
+    },
+    {
+      "dataset_id": "visual_genome",
+      "name": "Visual Genome",
+      "category": "image_understanding",
+      "priority": "high",
+      "official_url": "https://visualgenome.org/",
+      "license_name": "CC-BY-4.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 15.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "scene_graphs",
+        "object_relationships",
+        "region_descriptions"
+      ],
+      "commercial_restriction_notes": "Check YFCC100M / COCO image attribution if redistributing images.",
+      "download_instructions": "Download annotations/images manually from visualgenome.org."
+    },
+    {
+      "dataset_id": "open_images_v7",
+      "name": "Open Images Dataset V7",
+      "category": "image_understanding",
+      "priority": "high",
+      "official_url": "https://storage.googleapis.com/openimages/web/index.html",
+      "license_name": "CC-BY-2.0 / CC-BY-4.0 (Annotations)",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 50.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "object_localization",
+        "visual_relationships",
+        "image_classification"
+      ],
+      "commercial_restriction_notes": "Images are CC-BY-2.0 per Google metadata; maintain photographer attribution records.",
+      "download_instructions": "Use FiftyOne / Open Images downloader with explicit subset selection."
+    },
+    {
+      "dataset_id": "flickr30k",
+      "name": "Flickr30k",
+      "category": "image_understanding",
+      "priority": "medium",
+      "official_url": "https://huggingface.co/datasets/nlphuji/flickr30k",
+      "license_name": "Research-NonCommercial-Flickr",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 4.5,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "image_text_retrieval",
+        "caption_correspondence"
+      ],
+      "commercial_restriction_notes": "Research-only benchmark due to Flickr user photo restrictions.",
+      "download_instructions": "Request official form access at UIUC / Hugging Face."
+    },
+    {
+      "dataset_id": "conceptual_captions",
+      "name": "Conceptual Captions (CC3M)",
+      "category": "image_understanding",
+      "priority": "high",
+      "official_url": "https://github.com/google-research-datasets/conceptual-captions",
+      "license_name": "Google-Data-Terms (URLs Only)",
+      "commercial_use_allowed": false,
+      "attribution_required": false,
+      "assets_downloadable": false,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 1.0,
+      "splits_available": [
+        "train",
+        "val"
+      ],
+      "supported_tasks": [
+        "image_text_matching"
+      ],
+      "commercial_restriction_notes": "TSV contains third-party web URLs only; check robots/copyright per URL.",
+      "download_instructions": "Download TSV URL manifest manually from Google Research repo."
+    },
+    {
+      "dataset_id": "vbench",
+      "name": "VBench",
+      "category": "video_quality",
+      "priority": "very_high",
+      "official_url": "https://github.com/Vchitect/VBench",
+      "license_name": "Apache-2.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 5.0,
+      "splits_available": [
+        "benchmark_suite"
+      ],
+      "supported_tasks": [
+        "subject_consistency",
+        "motion_smoothness",
+        "temporal_flickering",
+        "aesthetic_quality"
+      ],
+      "commercial_restriction_notes": "Apache-2.0 code & prompt suite.",
+      "download_instructions": "Install VBench evaluation suite when GPU environment is configured."
+    },
+    {
+      "dataset_id": "videoscore",
+      "name": "VideoScore",
+      "category": "video_quality",
+      "priority": "high",
+      "official_url": "https://github.com/vztu/VideoScore",
+      "license_name": "Apache-2.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 6.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "video_preference",
+        "visual_quality",
+        "factual_consistency"
+      ],
+      "commercial_restriction_notes": "Review generated video clip source terms.",
+      "download_instructions": "Fetch VideoFeedback dataset from Hugging Face via explicit config."
+    },
+    {
+      "dataset_id": "dover",
+      "name": "DOVER (Disentangled Objective Video Quality)",
+      "category": "video_quality",
+      "priority": "high",
+      "official_url": "https://github.com/VQAssessment/DOVER",
+      "license_name": "MIT",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 2.0,
+      "splits_available": [
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "perceptual_video_quality",
+        "technical_distortion_scoring"
+      ],
+      "commercial_restriction_notes": "MIT license for model code & weights.",
+      "download_instructions": "Clone DOVER repository and verify checkpoint usage."
+    },
+    {
+      "dataset_id": "live_vqa",
+      "name": "LIVE Video Quality Database",
+      "category": "video_quality",
+      "priority": "medium",
+      "official_url": "https://live.ece.utexas.edu/research/Quality/",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 3.0,
+      "splits_available": [
+        "test"
+      ],
+      "supported_tasks": [
+        "subjective_video_quality"
+      ],
+      "commercial_restriction_notes": "Academic research license only.",
+      "download_instructions": "Submit UT Austin LIVE access request."
+    },
+    {
+      "dataset_id": "ucf101",
+      "name": "UCF101 Action Recognition",
+      "category": "video_quality",
+      "priority": "medium",
+      "official_url": "https://www.crcv.ucf.edu/data/UCF101.php",
+      "license_name": "Research-YouTube-Clips",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 6.5,
+      "splits_available": [
+        "train",
+        "test"
+      ],
+      "supported_tasks": [
+        "human_action_recognition"
+      ],
+      "commercial_restriction_notes": "Academic research benchmark.",
+      "download_instructions": "Download manually from UCF CRCV."
+    },
+    {
+      "dataset_id": "msr_vtt",
+      "name": "MSR-VTT",
+      "category": "video_quality",
+      "priority": "high",
+      "official_url": "https://www.microsoft.com/en-us/research/project/msr-vtt/",
+      "license_name": "Research-NonCommercial",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 18.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "video_text_correspondence",
+        "video_captioning"
+      ],
+      "commercial_restriction_notes": "Microsoft Research benchmark for non-commercial academic evaluation.",
+      "download_instructions": "Obtain via Microsoft Research / Hugging Face mirror with license review."
+    },
+    {
+      "dataset_id": "clip_benchmark",
+      "name": "CLIP Benchmark",
+      "category": "text_image_alignment",
+      "priority": "high",
+      "official_url": "https://github.com/LAION-AI/CLIP_benchmark",
+      "license_name": "MIT",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 2.0,
+      "splits_available": [
+        "eval"
+      ],
+      "supported_tasks": [
+        "zero_shot_retrieval",
+        "text_image_alignment"
+      ],
+      "commercial_restriction_notes": "MIT evaluation harness; sub-datasets obey individual licenses.",
+      "download_instructions": "Run CLIP benchmark selectively on commercial-safe subsets."
+    },
+    {
+      "dataset_id": "imagereward",
+      "name": "ImageRewardDB",
+      "category": "text_image_alignment",
+      "priority": "very_high",
+      "official_url": "https://github.com/THUDM/ImageReward",
+      "license_name": "Apache-2.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 10.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "human_text_to_image_reward",
+        "pairwise_preference"
+      ],
+      "commercial_restriction_notes": "Verify DiffusionDB prompt/image sub-terms.",
+      "download_instructions": "Download via THUDM/ImageReward official scripts."
+    },
+    {
+      "dataset_id": "pickscore",
+      "name": "Pick-a-Pic / PickScore",
+      "category": "text_image_alignment",
+      "priority": "very_high",
+      "official_url": "https://github.com/yuvalkirstain/PickScore",
+      "license_name": "MIT / CC0-1.0 (Metadata)",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 28.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "pairwise_human_preference",
+        "prompt_adherence"
+      ],
+      "commercial_restriction_notes": "Inspect Pick-a-Pic v2 card before redistribution.",
+      "download_instructions": "Access yuvalkirstain/pickapic_v2 on Hugging Face explicitly."
+    },
+    {
+      "dataset_id": "hpsv2",
+      "name": "HPSv2 (Human Preference Score v2)",
+      "category": "text_image_alignment",
+      "priority": "very_high",
+      "official_url": "https://github.com/tgxs002/HPSv2",
+      "license_name": "Apache-2.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 9.0,
+      "splits_available": [
+        "train",
+        "test"
+      ],
+      "supported_tasks": [
+        "human_preference_regression",
+        "style_alignment"
+      ],
+      "commercial_restriction_notes": "Verify generated asset sub-licenses in HPDv2.",
+      "download_instructions": "Fetch HPDv2 via official GitHub release / Hugging Face."
+    },
+    {
+      "dataset_id": "kinetics",
+      "name": "Kinetics (400/600/700)",
+      "category": "scene_motion",
+      "priority": "medium",
+      "official_url": "https://kinetics.csail.mit.edu/",
+      "license_name": "CC-BY-4.0 (Annotations) / YouTube-URLs",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": false,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 450.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "action_recognition"
+      ],
+      "commercial_restriction_notes": "YouTube video clips subject to YouTube ToS and creator rights.",
+      "download_instructions": "Do not bulk download; use precomputed academic features if permitted."
+    },
+    {
+      "dataset_id": "epic_kitchens",
+      "name": "EPIC-KITCHENS-100",
+      "category": "scene_motion",
+      "priority": "medium",
+      "official_url": "https://www.epic-kitchens.org/",
+      "license_name": "CC-BY-NC-4.0",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 120.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "object_interaction",
+        "first_person_actions"
+      ],
+      "commercial_restriction_notes": "Non-commercial CC-BY-NC-4.0 license.",
+      "download_instructions": "Obtain manually from University of Bristol downloader."
+    },
+    {
+      "dataset_id": "ego4d",
+      "name": "Ego4D",
+      "category": "scene_motion",
+      "priority": "low",
+      "official_url": "https://ego4d-data.org/",
+      "license_name": "Ego4D-Agreement",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 800.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "egocentric_understanding"
+      ],
+      "commercial_restriction_notes": "Requires signed Ego4D license agreement; massive storage footprint.",
+      "download_instructions": "Sign official agreement before any subset pull."
+    },
+    {
+      "dataset_id": "activitynet",
+      "name": "ActivityNet",
+      "category": "scene_motion",
+      "priority": "medium",
+      "official_url": "https://github.com/ActivityNet/ActivityNet",
+      "license_name": "MIT (Annotations)",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": false,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 200.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "temporal_activity_localization"
+      ],
+      "commercial_restriction_notes": "Annotations MIT; video IDs reference YouTube clips.",
+      "download_instructions": "Use annotation JSONs only without redistribution of YouTube video binaries."
+    },
+    {
+      "dataset_id": "motchallenge",
+      "name": "MOTChallenge",
+      "category": "scene_motion",
+      "priority": "medium",
+      "official_url": "https://motchallenge.net/",
+      "license_name": "CC-BY-NC-SA-3.0",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 12.0,
+      "splits_available": [
+        "train",
+        "test"
+      ],
+      "supported_tasks": [
+        "multi_object_tracking",
+        "subject_stability"
+      ],
+      "commercial_restriction_notes": "Non-commercial research license.",
+      "download_instructions": "Register on motchallenge.net for research evaluation."
+    },
+    {
+      "dataset_id": "sciq",
+      "name": "SciQ (Science Question Answering)",
+      "category": "script_understanding",
+      "priority": "high",
+      "official_url": "https://huggingface.co/datasets/allenai/sciq",
+      "license_name": "CC-BY-NC-3.0",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 0.05,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "science_claim_classification",
+        "fact_context"
+      ],
+      "commercial_restriction_notes": "AllenAI CC-BY-NC-3.0; non-commercial research use.",
+      "download_instructions": "Explicitly load from Hugging Face allenai/sciq for non-commercial eval."
+    },
+    {
+      "dataset_id": "scifact",
+      "name": "SciFact (Scientific Claim Verification)",
+      "category": "script_understanding",
+      "priority": "very_high",
+      "official_url": "https://huggingface.co/datasets/allenai/scifact",
+      "license_name": "CC-BY-2.0 / CC-BY-4.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 0.1,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "factual_claim_detection",
+        "evidence_verification"
+      ],
+      "commercial_restriction_notes": "Permissive with attribution.",
+      "download_instructions": "Download via Hugging Face allenai/scifact with manifest opt-in."
+    },
+    {
+      "dataset_id": "dialogsum",
+      "name": "DialogSum",
+      "category": "script_understanding",
+      "priority": "medium",
+      "official_url": "https://huggingface.co/datasets/knkarthick/dialogsum",
+      "license_name": "CC-BY-NC-SA-4.0",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 0.05,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "dialogue_summarization"
+      ],
+      "commercial_restriction_notes": "Non-commercial license.",
+      "download_instructions": "Load manually when running academic dialogue experiments."
+    },
+    {
+      "dataset_id": "xsum",
+      "name": "XSum",
+      "category": "script_understanding",
+      "priority": "medium",
+      "official_url": "https://huggingface.co/datasets/EdinburghNLP/xsum",
+      "license_name": "MIT (Code) / BBC-Research",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 0.6,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "key_point_extraction"
+      ],
+      "commercial_restriction_notes": "BBC news articles subject to copyright/research-only restrictions.",
+      "download_instructions": "Use only in isolated academic evaluation."
+    },
+    {
+      "dataset_id": "common_voice",
+      "name": "Mozilla Common Voice",
+      "category": "audio_synchronization",
+      "priority": "high",
+      "official_url": "https://commonvoice.mozilla.org/",
+      "license_name": "CC0-1.0",
+      "commercial_use_allowed": true,
+      "attribution_required": false,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 85.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "speech_diversity",
+        "asr_alignment"
+      ],
+      "commercial_restriction_notes": "Public domain CC0-1.0.",
+      "download_instructions": "Download targeted English clips manually via Mozilla Common Voice portal."
+    },
+    {
+      "dataset_id": "librispeech",
+      "name": "LibriSpeech",
+      "category": "audio_synchronization",
+      "priority": "medium",
+      "official_url": "https://www.openslr.org/12",
+      "license_name": "CC-BY-4.0",
+      "commercial_use_allowed": true,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 60.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "forced_alignment",
+        "narration_timing"
+      ],
+      "commercial_restriction_notes": "CC-BY-4.0 commercial-compatible with attribution.",
+      "download_instructions": "Download `dev-clean` subset via openslr.org/12."
+    },
+    {
+      "dataset_id": "fsd50k",
+      "name": "FSD50K (Freesound Audio Events)",
+      "category": "audio_synchronization",
+      "priority": "high",
+      "official_url": "https://zenodo.org/records/4060432",
+      "license_name": "CC-BY-4.0 / CC0 / Per-Clip-Freesound",
+      "commercial_use_allowed": false,
+      "attribution_required": true,
+      "assets_downloadable": true,
+      "auto_download_permitted": false,
+      "storage_estimate_gb": 30.0,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "sfx_classification",
+        "audio_event_tagging"
+      ],
+      "commercial_restriction_notes": "Filter out CC-BY-NC clips before any commercial SFX training.",
+      "download_instructions": "Fetch via Zenodo and filter strictly by commercial-permitted per-clip licenses."
+    },
+    {
+      "dataset_id": "vdpd_internal",
+      "name": "VideoDirector-Preference Dataset (VDPD)",
+      "category": "proprietary_human_feedback",
+      "priority": "critical",
+      "official_url": "local://data/vdpd/vdpd_preferences.jsonl",
+      "license_name": "Proprietary-Internal",
+      "commercial_use_allowed": true,
+      "attribution_required": false,
+      "assets_downloadable": true,
+      "auto_download_permitted": true,
+      "storage_estimate_gb": 0.1,
+      "splits_available": [
+        "train",
+        "val",
+        "test"
+      ],
+      "supported_tasks": [
+        "pairwise_preference",
+        "rejection_learning",
+        "style_alignment",
+        "continuity_preference"
+      ],
+      "commercial_restriction_notes": "First-party verified human selections collected from creator reviews.",
+      "download_instructions": "Generated live via POST /api/v1/feedback."
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+# Dependencies & Builds
+node_modules
+.next
+.next-dev
+out
+tsconfig.tsbuildinfo
+
+# Python Virtualenv & Caches
+video-intelligence/.venv
+.venv
+**/__pycache__
+*.py[cod]
+.pytest_cache
+
+# Secrets & Environment Files (NEVER commit)
+.env
+.env.local
+.env.*.local
+video-intelligence/.env
+data/auth-clients.json
+video-intelligence/auth-clients.json
+
+# Runtime Data, SQLite DBs, Generated Media & Archives
+data/**/*.json
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/cache/
+data/jobs/
+data/audits/
+data/projects/
+public/generated/*
+video-intelligence/data/cache/
+video-intelligence/data/evaluation/*.mp4
+video-intelligence/data/evaluation/rendered_benchmark_30/
+video-intelligence/data/evaluation/rendered_benchmark_6/
+*.zip
+*.mp4
+!.gitkeep
+
+# OS
+.DS_Store

@@ -1,0 +1,527 @@
+{
+  "total_scripts": 30,
+  "categories": [
+    "abstract_philosophy",
+    "educational_tutorials",
+    "finance_business",
+    "historical_explainers",
+    "psychology_neuroscience",
+    "real_world_demonstrations",
+    "science_explainers",
+    "technology_explainers"
+  ],
+  "avg_narrative_quality": 56.33,
+  "duration_compliance_rate": 1.0,
+  "scripts": [
+    {
+      "script_id": "bench_081",
+      "category": "abstract_philosophy",
+      "title": "Ship Of Theseus",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 66.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_071",
+      "category": "educational_tutorials",
+      "title": "Active Recall Study Method",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_061",
+      "category": "finance_business",
+      "title": "Why SaaS Margin Scales",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_046",
+      "category": "historical_explainers",
+      "title": "Library of Alexandria Myth",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_001",
+      "category": "psychology_neuroscience",
+      "title": "Your Brain Is Lying To You",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_091",
+      "category": "real_world_demonstrations",
+      "title": "Cold Water Shock Test",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_031",
+      "category": "science_explainers",
+      "title": "Why Ice Floats",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_016",
+      "category": "technology_explainers",
+      "title": "What If Internet Disappeared",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_082",
+      "category": "abstract_philosophy",
+      "title": "Veil Of Ignorance",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_072",
+      "category": "educational_tutorials",
+      "title": "How To Debug Memory Leaks",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_062",
+      "category": "finance_business",
+      "title": "Compounding Early Rule",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_047",
+      "category": "historical_explainers",
+      "title": "Roman Concrete Secret",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_002",
+      "category": "psychology_neuroscience",
+      "title": "Dopamine Detox Myth",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_092",
+      "category": "real_world_demonstrations",
+      "title": "Paper Map Navigation",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_032",
+      "category": "science_explainers",
+      "title": "Quantum Tunneling Sun",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_017",
+      "category": "technology_explainers",
+      "title": "How Transformers Think",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_083",
+      "category": "abstract_philosophy",
+      "title": "Stoic Control Dichotomy",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_073",
+      "category": "educational_tutorials",
+      "title": "Three Rule Photography",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_063",
+      "category": "finance_business",
+      "title": "Razor And Blade Pricing",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_048",
+      "category": "historical_explainers",
+      "title": "Printing Press Explosion",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_003",
+      "category": "psychology_neuroscience",
+      "title": "Inattentional Blindness",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_093",
+      "category": "real_world_demonstrations",
+      "title": "Coffee Extraction Speed",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_033",
+      "category": "science_explainers",
+      "title": "Crispr Gene Scissors",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_018",
+      "category": "technology_explainers",
+      "title": "Zero Trust Encryption",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_084",
+      "category": "abstract_philosophy",
+      "title": "Simulation Probability",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_074",
+      "category": "educational_tutorials",
+      "title": "Fast Git Bisect Trick",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_064",
+      "category": "finance_business",
+      "title": "Unit Economics Mistake",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_049",
+      "category": "historical_explainers",
+      "title": "Bronze Age Collapse",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_004",
+      "category": "psychology_neuroscience",
+      "title": "Split Brain Experiment",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    },
+    {
+      "script_id": "bench_094",
+      "category": "real_world_demonstrations",
+      "title": "Optical Shadow Checker",
+      "metrics": {
+        "script_integrity": true,
+        "visual_relevance": 74.0,
+        "action_accuracy": 1.0,
+        "factual_accuracy": true,
+        "narrative_quality": 56.0,
+        "caption_quality": true,
+        "audio_quality": 88.0,
+        "render_integrity": true,
+        "duration_compliance": true
+      },
+      "claims_checked": 0
+    }
+  ]
+}

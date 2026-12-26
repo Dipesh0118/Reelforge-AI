@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+mlruns/
+data/raw/seed_images/
+data/processed/
+experiments/runs/
+models/checkpoints/*.joblib
+models/checkpoints/*.pt
+!models/checkpoints/.gitkeep

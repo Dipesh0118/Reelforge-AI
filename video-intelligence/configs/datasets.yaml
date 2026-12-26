@@ -1,0 +1,29 @@
+version: "1.0.0"
+manifest_path: "data/manifests/dataset_manifest.json"
+license_manifest_path: "data/manifests/license_manifest.json"
+vdpd_path: "data/vdpd/vdpd_preferences.jsonl"
+benchmark_path: "data/benchmark/fixed_100_scripts.jsonl"
+
+acquisition:
+  auto_download_large_datasets: false
+  require_explicit_commercial_license_approval: true
+  allowed_commercial_licenses:
+    - "CC-BY-4.0"
+    - "CC0-1.0"
+    - "MIT"
+    - "Apache-2.0"
+    - "BSD-3-Clause"
+    - "Custom-Permissive-Verified"
+
+splitting:
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  group_by:
+    - "topic_slug"
+    - "source_asset_hash"
+  random_seed: 42
+
+deduplication:
+  phash_hamming_threshold: 4
+  cosine_similarity_threshold: 0.96

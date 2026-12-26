@@ -1,0 +1,79 @@
+version: "1.0.0"
+checkpoints_dir: "models/checkpoints"
+registry_path: "models/checkpoints/model_registry.json"
+experiments_dir: "experiments/runs"
+
+hardware:
+  prefer_gpu: true
+  allow_mps: true
+  never_simultaneous_heavy_vlms: true
+  cpu_fallback_batch_size: 16
+  mps_batch_size: 32
+  cuda_batch_size: 64
+
+pretrained_adapters:
+  qwen2_5_vl:
+    model_id: "Qwen/Qwen2.5-VL-7B-Instruct"
+    enabled: true
+    lazy_load: true
+  clip:
+    model_id: "ViT-B-32"
+    pretrained: "laion2b_s34b_b79k"
+    enabled: true
+    lazy_load: true
+  grounding_dino:
+    model_id: "IDEA-Research/grounding-dino-base"
+    enabled: true
+    lazy_load: true
+  sam2:
+    model_id: "facebook/sam2-hiera-small"
+    enabled: true
+    lazy_load: true
+  aesthetic_predictor:
+    model_id: "laion-aesthetic-v2"
+    enabled: true
+  saliency:
+    model_id: "salicon-resnet50"
+    enabled: true
+  vbench:
+    model_id: "vbench-temporal-v1"
+    enabled: true
+  whisperx:
+    model_id: "whisperx-large-v3"
+    enabled: true
+
+supervised_models:
+  m1_relevance:
+    algorithm: "lightgbm_regressor"
+    target: "relevance_score"
+  m2_aesthetic:
+    algorithm: "lightgbm_regressor"
+    target: "aesthetic_score"
+  m3_composition:
+    algorithm: "lightgbm_regressor"
+    target: "composition_score"
+  m4_scene_type:
+    algorithm: "one_vs_rest_logistic"
+    target: "visual_types"
+  m5_emotion:
+    algorithm: "multinomial_logistic"
+    target: "emotion"
+  m6_continuity:
+    algorithm: "lightgbm_regressor"
+    target: "continuity_score"
+  m7_motion:
+    algorithm: "hybrid_motion_evaluator"
+    target: "motion_quality_score"
+  m8_caption_audio:
+    algorithm: "deterministic_plus_learned"
+    target: "caption_audio_sync_score"
+  m9_preference_ranker:
+    algorithm: "pytorch_pairwise_mlp"
+    target: "human_preference"
+    learning_rate: 0.01
+    epochs: 120
+
+promotion_policy:
+  require_benchmark_improvement: true
+  min_pairwise_accuracy_delta: 0.0
+  keep_rollback_checkpoints: 5

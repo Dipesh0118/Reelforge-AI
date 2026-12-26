@@ -1,0 +1,38 @@
+version: "1.0.0"
+initial_weights:
+  relevance: 0.25
+  aesthetic: 0.20
+  clarity: 0.15
+  composition: 0.10
+  emotional_alignment: 0.10
+  temporal_continuity: 0.10
+  novelty: 0.10
+
+human_review_thresholds:
+  min_confidence: 0.68
+  min_relevance_for_auto_approve: 60.0
+  min_composition_for_9_16: 52.0
+  max_cognitive_load_auto: 78.0
+
+quality_gates:
+  semantic:
+    min_relevance_score: 48.0
+    reject_wrong_subject: true
+    reject_wrong_action: true
+  scientific:
+    reject_scientific_inaccuracy: true
+    require_factual_check_on_claims: true
+  visual:
+    min_clarity_score: 42.0
+    min_resolution_px: 480
+    reject_watermarks: true
+    reject_unwanted_text_overlay: true
+    reject_anatomy_distortion: true
+  temporal:
+    min_continuity_score: 45.0
+    min_motion_quality: 45.0
+  audio:
+    max_caption_wpm: 230
+    max_timing_drift_ms: 350
+    min_caption_readability: 55.0
+    reject_audio_clipping: true
