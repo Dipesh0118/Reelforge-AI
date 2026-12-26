@@ -2,6 +2,7 @@ import type { ChildProcess } from "child_process";
 import fs from "fs";
 import path from "path";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
+import { cancelQueuedResourceWaiter } from "@/lib/resource-scheduler";
 import { decodeJsonB64, encodeJsonB64, runSqlExec, runSqlQuery, sqlEscape } from "@/lib/sqlite-db";
 import type { ExecutionLogEntry, GenerationJobRecord } from "@/types/intelligence";
 
@@ -121,7 +122,7 @@ export function listRecentJobs(limit = 20, ownerClientId?: string): GenerationJo
   for (const r of rows) {
     const parsed = decodeJsonB64<GenerationJobRecord>(r.payload_b64);
     if (!parsed) continue;
-    if (ownerClientId && parsed.ownerClientId && parsed.ownerClientId !== ownerClientId) continue;
+    if (ownerClientId && (!parsed.ownerClientId || parsed.ownerClientId !== ownerClientId)) continue;
     out.push(parsed);
     if (out.length >= safeLimit) break;
   }
@@ -207,6 +208,7 @@ export function cancelJob(jobId: string): GenerationJobRecord | null {
   const cur = getJobRecord(jobId);
   if (!cur) return null;
   if (cur.status === "COMPLETED" || cur.status === "CANCELLED") return cur;
+  const dequeued = cancelQueuedResourceWaiter(jobId);
   const { aborted, killed } = killJobProcesses(jobId);
   const mlUrl = getEnvUrl("VIDEO_INTELLIGENCE_API_URL");
   const mlToken = (getEnvVar("VIDEO_INTELLIGENCE_API_TOKEN") || "").trim();
@@ -219,7 +221,7 @@ export function cancelJob(jobId: string): GenerationJobRecord | null {
   }
   return appendJobLog(
     jobId,
-    { stage: "cancel", message: `Job cancelled cleanly (abortedRequests=${aborted}, killedProcesses=${killed}).` },
+    { stage: "cancel", message: `Job cancelled cleanly (dequeued=${dequeued}, abortedRequests=${aborted}, killedProcesses=${killed}).` },
     { status: "CANCELLED", currentStep: "Cancelled" }
   );
 }

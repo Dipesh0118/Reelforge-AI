@@ -140,6 +140,13 @@ npm run stop:all
 
 ## Testing & Verification
 
+Run the consolidated verification suite (TypeScript typecheck + Next.js production build + Python Intelligence Engine suites):
+
+```bash
+npm run test:all
+```
+
+Or run individual checks:
 ```bash
 # TypeScript check + production Next.js build
 npx tsc --noEmit && npm run build
@@ -148,3 +155,5 @@ npx tsc --noEmit && npm run build
 cd video-intelligence
 .venv/bin/python -m pytest -v tests/test_factual_research_and_claims.py tests/test_frozen_p0_p1_invariants.py tests/test_phase1_to_3_adversarial.py
 ```
+
+> **Note on deployment & benchmark scope:** ReelForge AI is designed for local single-instance deployment (Next.js `:3000` + FastAPI `:8001`). The 30-video `synthetic_renderer_benchmark` in `video-intelligence/evaluation/benchmark_suite.py` validates renderer & QA mechanics using synthetic audio/Canvas fixtures; live narrated production videos are generated through `/api/jobs` and `/api/export-mp4`.

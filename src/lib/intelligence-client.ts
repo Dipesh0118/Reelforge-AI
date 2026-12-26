@@ -1,4 +1,5 @@
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
+import { registerJobAbortController } from "@/lib/job-manager";
 import { OPERATION_TYPES, type EvaluateAssetResponse, type OperationType, type ScriptAnalysisResult } from "@/types/intelligence";
 import type { ReferenceImage } from "@/types/studio";
 
@@ -31,14 +32,25 @@ async function fetchWithRetry(
   url: string,
   init: RequestInit,
   timeoutMs = 8500,
-  retries = 1
+  retries = 1,
+  jobId?: string,
+  externalSignal?: AbortSignal
 ): Promise<Response> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    if (externalSignal?.aborted) {
+      throw new Error(`Job ${jobId || "ml"} cancelled`);
+    }
+    const ctrl = new AbortController();
+    const unregister = registerJobAbortController(jobId, ctrl);
+    const timeoutSig = AbortSignal.timeout(timeoutMs);
+    const combinedSig = externalSignal
+      ? AbortSignal.any([ctrl.signal, timeoutSig, externalSignal])
+      : AbortSignal.any([ctrl.signal, timeoutSig]);
     try {
       const res = await fetch(url, {
         ...init,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: combinedSig,
       });
       if (res.status >= 500 && attempt < retries) {
         await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
@@ -47,9 +59,14 @@ async function fetchWithRetry(
       return res;
     } catch (err) {
       lastErr = err;
+      if (ctrl.signal.aborted || externalSignal?.aborted) {
+        throw err instanceof Error ? err : new Error(`Job ${jobId || "ml"} cancelled`);
+      }
       if (attempt < retries) {
         await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
       }
+    } finally {
+      unregister();
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("ML Intelligence API request failed");
@@ -118,6 +135,8 @@ export async function callAnalyzeScript(params: {
   visualStyle?: string;
   voiceStyle?: string;
   hasReferenceImages?: boolean;
+  jobId?: string;
+  signal?: AbortSignal;
 }): Promise<ScriptAnalysisResult> {
   const payload = {
     contract_version: "2.0",
@@ -160,7 +179,9 @@ export async function callAnalyzeScript(params: {
       body: JSON.stringify(payload),
     },
     18000,
-    1
+    1,
+    params.jobId,
+    params.signal
   );
 
   if (!res.ok) {
@@ -204,6 +225,7 @@ export async function callEvaluateSceneAsset(params: {
   onScreenText?: string;
   wordTimings?: Array<{ word: string; startSec: number; endSec: number; isEmphasis?: boolean }>;
   requiredSubjects?: string[];
+  requiredActions?: string[];
   containsFactualClaim?: boolean;
   previousScene?: Record<string, unknown>;
   subAssets?: Array<{
@@ -214,6 +236,8 @@ export async function callEvaluateSceneAsset(params: {
   }>;
   attemptNumber?: number;
   maxAttempts?: number;
+  jobId?: string;
+  signal?: AbortSignal;
 }): Promise<EvaluateAssetResponse> {
   const payload = {
     contract_version: "2.0",
@@ -243,7 +267,7 @@ export async function callEvaluateSceneAsset(params: {
     },
     expected: {
       required_subjects: params.requiredSubjects || [],
-      required_actions: [],
+      required_actions: params.requiredActions || [],
       must_not_have: ["watermark", "unrelated_objects", "random_text"],
       contains_factual_claim: Boolean(params.containsFactualClaim),
       previous_scene: params.previousScene || null,
@@ -260,7 +284,9 @@ export async function callEvaluateSceneAsset(params: {
       body: JSON.stringify(payload),
     },
     8000,
-    1
+    1,
+    params.jobId,
+    params.signal
   );
 
   if (!res.ok) {

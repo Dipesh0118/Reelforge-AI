@@ -7,7 +7,7 @@ import {
   reinforceAppliedRules,
   upsertLearnedRule,
 } from "@/lib/rl-engine";
-import { readDb, writeDb } from "@/lib/storage";
+import { isOwnerAuthorized, readDb, updateProjectAtomic, writeDb } from "@/lib/storage";
 import type { LearnedRule, VideoArchetype } from "@/types/studio";
 
 export async function GET(req: NextRequest) {
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const { response } = requireAuth(req);
+  const { response, clientId } = requireAuth(req);
   if (response) return response;
   try {
     const body = (await req.json()) as {
@@ -39,23 +39,28 @@ export async function POST(req: NextRequest) {
       };
     };
 
-    const db = readDb();
+    const db = readDb(clientId);
 
     if (body.action === "rate" && body.projectId && typeof body.rating === "number") {
       const idx = db.projects.findIndex((p) => p.id === body.projectId);
       if (idx === -1) {
         return NextResponse.json({ error: "Project not found" }, { status: 404 });
       }
+      if (!isOwnerAuthorized(db.projects[idx].ownerClientId, clientId)) {
+        return NextResponse.json({ error: "Forbidden: project belongs to another client." }, { status: 403 });
+      }
       const rating = Math.max(1, Math.min(5, body.rating));
-      db.projects[idx].rating = rating;
+      const ratedProj = await updateProjectAtomic(
+        body.projectId,
+        (cur) => ({ ...cur, rating }),
+        { ownerClientId: clientId }
+      );
       const rewardDelta = (rating - 3) * 0.5; // -1.0 to +1.0
-      let nextMem = applyBanditReward(db.memory, db.projects[idx].armId, rewardDelta);
-      nextMem = reinforceAppliedRules(nextMem, db.projects[idx].appliedRuleIds, rewardDelta);
-      db.memory = nextMem;
-      writeDb(db);
-
-      // Sync project star rating to ML Engine VDPD store when ML is reachable
-      const ratedProj = db.projects[idx];
+      let nextMem = applyBanditReward(db.memory, ratedProj.armId, rewardDelta);
+      nextMem = reinforceAppliedRules(nextMem, ratedProj.appliedRuleIds, rewardDelta);
+      const freshDb = readDb();
+      freshDb.memory = nextMem;
+      writeDb(freshDb);
       if (ratedProj.scenes.length > 0 && (rating >= 4 || rating <= 2)) {
         const isPos = rating >= 4;
         const first = ratedProj.scenes[0];

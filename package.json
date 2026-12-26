@@ -9,7 +9,8 @@
     "stop:all": "lsof -nP -tiTCP:3000 -tiTCP:8001 -sTCP:LISTEN | xargs kill -TERM 2>/dev/null || true; pkill -f 'scripts/dev-all.mjs' 2>/dev/null || true",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:all": "npx tsc --noEmit && npm run build && cd video-intelligence && .venv/bin/python -m pytest -v tests/test_api.py tests/test_factual_research_and_claims.py tests/test_frozen_p0_p1_invariants.py tests/test_phase1_to_3_adversarial.py tests/test_decision_engine_and_gates.py tests/test_hardware_and_registry.py tests/test_models_and_training.py tests/test_phase2_orchestration.py tests/test_phase3_capabilities.py tests/test_phase4_production.py tests/test_preprocessing_and_feedback.py tests/test_script_parser_regression.py"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

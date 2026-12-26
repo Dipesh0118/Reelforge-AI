@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { readEnvBranding } from "@/lib/brand-profile";
 import { callRenderMp4 } from "@/lib/intelligence-client";
-import { readDb, saveProjectVersion, writeDb } from "@/lib/storage";
+import { isOwnerAuthorized, readDb, saveProjectVersion, updateProjectAtomic } from "@/lib/storage";
 import { withResourceSlot } from "@/lib/resource-scheduler";
 import { buildCanonicalTimeline, verifyPreviewExportParity } from "@/lib/timeline";
 import type { FinalQaReport } from "@/types/studio";
@@ -141,46 +141,102 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       projectId?: string;
+      // Scoped overrides (preferred): each gate requires its own explicit approval & reason
+      sceneApprovalOverride?: { approved?: boolean; reason?: string };
+      rightsOverride?: { approved?: boolean; reason?: string; assetIds?: string[] };
+      technicalQaOverride?: { approved?: boolean; reason?: string };
+      // Legacy backward-compatible override only when explicit overrideScopes are named
       allowHumanOverride?: boolean;
       overrideReason?: string;
+      overrideScopes?: Array<"scene_approval" | "rights" | "technical_qa">;
     };
     const projectId = (body.projectId || "").trim();
     if (!projectId) {
       return NextResponse.json({ error: "projectId is required." }, { status: 400 });
     }
 
-    const db = readDb();
+    const db = readDb(clientId);
     const pIdx = db.projects.findIndex((p) => p.id === projectId);
     if (pIdx === -1) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
 
     const project = db.projects[pIdx];
-    if (clientId && project.ownerClientId && project.ownerClientId !== clientId) {
+    if (!isOwnerAuthorized(project.ownerClientId, clientId)) {
       return NextResponse.json({ error: "Forbidden: project belongs to another client." }, { status: 403 });
     }
 
-    // Milestone 1: Enforce strict scene approval state machine before MP4 export
+    const legacyScopes = new Set(body.overrideScopes || []);
+    const sceneOverrideReason =
+      (body.sceneApprovalOverride?.approved && body.sceneApprovalOverride.reason?.trim()) ||
+      (body.allowHumanOverride && legacyScopes.has("scene_approval") && body.overrideReason?.trim()) ||
+      "";
+    const rightsOverrideReason =
+      (body.rightsOverride?.approved && body.rightsOverride.reason?.trim()) ||
+      (body.allowHumanOverride && legacyScopes.has("rights") && body.overrideReason?.trim()) ||
+      "";
+    const qaOverrideReason =
+      (body.technicalQaOverride?.approved && body.technicalQaOverride.reason?.trim()) ||
+      (body.allowHumanOverride && legacyScopes.has("technical_qa") && body.overrideReason?.trim()) ||
+      "";
+
+    const overrideAuditEntries: NonNullable<typeof project.overrideAuditLog> = [];
+    const nowIso = new Date().toISOString();
+
+    // Gate 1: Strict scene approval state machine before MP4 export
     const unapprovedScenes = project.scenes.filter(
       (s) => s.approvalStatus !== "approved" && !s.humanApprovedOverride
     );
-    if (unapprovedScenes.length > 0 && !(body.allowHumanOverride && body.overrideReason?.trim())) {
+    if (unapprovedScenes.length > 0 && !sceneOverrideReason) {
       return NextResponse.json(
         {
-          error: `${unapprovedScenes.length} scene(s) are not approved for export (${unapprovedScenes.map((s) => `#${s.index + 1}:${s.approvalStatus || "pending"}`).join(", ")}). Approve all scenes in Scene Review or supply an explicit auditable override reason.`,
+          error: `${unapprovedScenes.length} scene(s) are not approved for export (${unapprovedScenes.map((s) => `#${s.index + 1}:${s.approvalStatus || "pending"}`).join(", ")}). Approve all scenes in Scene Review or supply sceneApprovalOverride.`,
           blockedByApprovalGate: true,
+          requiredOverrideScope: "scene_approval",
           unapprovedSceneIndices: unapprovedScenes.map((s) => s.index),
         },
         { status: 409 }
       );
     }
+    if (unapprovedScenes.length > 0 && sceneOverrideReason) {
+      overrideAuditEntries.push({
+        scope: "scene_approval",
+        targetIds: unapprovedScenes.map((s) => s.id),
+        reason: sceneOverrideReason,
+        approvedBy: clientId || "creator",
+        approvedAt: nowIso,
+      });
+    }
 
-    // Asset Rights & Copyright Compliance Gate: block non-commercial/unknown commercial rights on exported media unless overridden
+    // Gate 2: Fail-closed Asset Rights & Copyright Compliance Gate across ALL used assets
+    const isFirstPartyAssetUrl = (url: string | null | undefined): boolean => {
+      if (!url) return true;
+      return url.startsWith("/generated/") || url.startsWith("data:image/") || url.startsWith("/api/media/");
+    };
+
     const restrictedRightsViolations: Array<{ sceneIndex: number; assetId: string; source: string; license: string; status: string }> = [];
+    const seenAssetIds = new Set<string>();
+    const recordViolation = (v: { sceneIndex: number; assetId: string; source: string; license: string; status: string }) => {
+      if (seenAssetIds.has(v.assetId)) return;
+      seenAssetIds.add(v.assetId);
+      restrictedRightsViolations.push(v);
+    };
+
     for (const scene of project.scenes) {
-      for (const img of scene.sceneImages || []) {
-        if (img.rights && (!img.rights.commercialAllowed || img.rights.status === "NON_COMMERCIAL_RESTRICTED" || img.rights.status === "UNKNOWN_LICENSE")) {
-          restrictedRightsViolations.push({
+      const imgs = scene.sceneImages || [];
+      for (const img of imgs) {
+        if (!img.rights) {
+          if (!isFirstPartyAssetUrl(img.url)) {
+            recordViolation({
+              sceneIndex: scene.index,
+              assetId: img.url || `scene_${scene.index}_img`,
+              source: img.source || "unknown",
+              license: "missing_rights_metadata",
+              status: "UNKNOWN_LICENSE",
+            });
+          }
+        } else if (!img.rights.commercialAllowed || img.rights.status === "NON_COMMERCIAL_RESTRICTED" || img.rights.status === "UNKNOWN_LICENSE") {
+          recordViolation({
             sceneIndex: scene.index,
             assetId: img.rights.assetId || img.url || `scene_${scene.index}`,
             source: img.rights.provider || img.source,
@@ -189,12 +245,40 @@ export async function POST(req: NextRequest) {
           });
         }
       }
+      if (scene.generatedImageUrl && !isFirstPartyAssetUrl(scene.generatedImageUrl)) {
+        const matchedImg = imgs.find((i) => i.url === scene.generatedImageUrl);
+        if (!matchedImg || !matchedImg.rights) {
+          recordViolation({
+            sceneIndex: scene.index,
+            assetId: scene.generatedImageUrl,
+            source: matchedImg?.source || "external",
+            license: "missing_rights_metadata",
+            status: "UNKNOWN_LICENSE",
+          });
+        }
+      }
+      for (const sub of scene.subBeatAssets || []) {
+        if (sub.url && !isFirstPartyAssetUrl(sub.url)) {
+          const matchedSub = imgs.find((i) => i.url === sub.url);
+          if (!matchedSub || !matchedSub.rights) {
+            recordViolation({
+              sceneIndex: scene.index,
+              assetId: sub.url,
+              source: sub.source || "external",
+              license: "missing_rights_metadata",
+              status: "UNKNOWN_LICENSE",
+            });
+          }
+        }
+      }
     }
-    if (restrictedRightsViolations.length > 0 && !(body.allowHumanOverride && body.overrideReason?.trim())) {
+
+    if (restrictedRightsViolations.length > 0 && !rightsOverrideReason) {
       return NextResponse.json(
         {
-          error: `${restrictedRightsViolations.length} visual asset(s) failed commercial license clearance (${restrictedRightsViolations.map((v) => `Scene #${v.sceneIndex + 1}:${v.license}`).join(", ")}). Replace asset or record an explicit human rights override.`,
+          error: `${restrictedRightsViolations.length} visual asset(s) failed commercial license clearance (${restrictedRightsViolations.map((v) => `Scene #${v.sceneIndex + 1}:${v.license}`).join(", ")}). Replace asset or supply rightsOverride.`,
           blockedByRightsGate: true,
+          requiredOverrideScope: "rights",
           rightsViolations: restrictedRightsViolations,
         },
         { status: 409 }
@@ -202,14 +286,23 @@ export async function POST(req: NextRequest) {
     }
 
     const recordedRightsOverrides =
-      restrictedRightsViolations.length > 0 && body.allowHumanOverride && body.overrideReason?.trim()
+      restrictedRightsViolations.length > 0 && rightsOverrideReason
         ? restrictedRightsViolations.map((v) => ({
             assetId: v.assetId,
             approvedBy: clientId || "creator",
-            reason: body.overrideReason!.trim(),
-            approvedAt: new Date().toISOString(),
+            reason: rightsOverrideReason,
+            approvedAt: nowIso,
           }))
         : [];
+    if (recordedRightsOverrides.length > 0) {
+      overrideAuditEntries.push({
+        scope: "rights",
+        targetIds: restrictedRightsViolations.map((v) => v.assetId),
+        reason: rightsOverrideReason,
+        approvedBy: clientId || "creator",
+        approvedAt: nowIso,
+      });
+    }
 
     let workingProject = JSON.parse(JSON.stringify(project)) as typeof project;
     let projectWithTimeline = {
@@ -280,31 +373,57 @@ export async function POST(req: NextRequest) {
       }
     });
 
-    db.projects[pIdx] = {
-      ...projectWithTimeline,
-      finalQaReport: finalQa,
-      rightsOverrides: [...(project.rightsOverrides || []), ...recordedRightsOverrides],
-      exportedCount: (project.exportedCount || 0) + (finalQa && !finalQa.passed ? 0 : 1),
-      executionHistory: [
-        ...(project.executionHistory || []),
-        ...(repairAttempts.length > 0
-          ? [{ timestamp: new Date().toISOString(), stage: "AUTO_REPAIR_QA", message: `Applied ${repairAttempts.length} automatic repair pass(es): ${repairAttempts.map((r) => r.actions.join("; ")).join(" | ")}` }]
-          : []),
-      ],
-      updatedAt: new Date().toISOString(),
-    };
-    writeDb(db);
+    const NON_OVERRIDABLE_QA_CODES = new Set([
+      "CORRUPT_OR_EMPTY_OUTPUT",
+      "DURATION_CONTRACT_FAIL",
+      "MISSING_AUDIO_TRACK",
+      "SILENT_AUDIO_TRACK",
+    ]);
+    const hasNonOverridableFailure = Boolean(
+      finalQa && !finalQa.passed && (finalQa.hardFailures || []).some((f) => NON_OVERRIDABLE_QA_CODES.has(f.code))
+    );
+    const canOverrideQa = Boolean(qaOverrideReason && !hasNonOverridableFailure);
+    if (finalQa && !finalQa.passed && canOverrideQa) {
+      overrideAuditEntries.push({
+        scope: "technical_qa",
+        targetIds: (finalQa.hardFailures || []).map((f) => f.code),
+        reason: qaOverrideReason,
+        approvedBy: clientId || "creator",
+        approvedAt: new Date().toISOString(),
+      });
+    }
+
+    // Persist ONLY export/QA/override metadata atomically onto latest project revision (never overwriting concurrent scene edits)
+    const savedProject = await updateProjectAtomic(
+      projectId,
+      (latest) => ({
+        ...latest,
+        finalQaReport: finalQa,
+        rightsOverrides: [...(latest.rightsOverrides || []), ...recordedRightsOverrides],
+        overrideAuditLog: [...(latest.overrideAuditLog || []), ...overrideAuditEntries],
+        exportedCount: (latest.exportedCount || 0) + (finalQa && !finalQa.passed && !canOverrideQa ? 0 : 1),
+        executionHistory: [
+          ...(latest.executionHistory || []),
+          ...(repairAttempts.length > 0
+            ? [{ timestamp: new Date().toISOString(), stage: "AUTO_REPAIR_QA", message: `Applied ${repairAttempts.length} automatic repair pass(es): ${repairAttempts.map((r) => r.actions.join("; ")).join(" | ")}` }]
+            : []),
+        ],
+      }),
+      { ownerClientId: clientId }
+    );
 
     const parityReport = verifyPreviewExportParity(
       projectWithTimeline,
       (renderOut.render_report as Record<string, unknown>) || {}
     );
 
-    if (finalQa && !finalQa.passed && !(body.allowHumanOverride && body.overrideReason?.trim())) {
+    if (finalQa && !finalQa.passed && !canOverrideQa) {
       return NextResponse.json(
         {
-          error: `Final MP4 QA failed (${finalQa.hardFailures.map((f) => f.code).join(", ")}) after ${repairAttempts.length} repair attempt(s).`,
+          error: `Final MP4 QA failed (${finalQa.hardFailures.map((f) => f.code).join(", ")}) after ${repairAttempts.length} repair attempt(s).${hasNonOverridableFailure ? " Contains non-overridable failure." : ""}`,
           blockedByFinalQa: true,
+          nonOverridable: hasNonOverridableFailure,
+          requiredOverrideScope: hasNonOverridableFailure ? undefined : "technical_qa",
           repairAttempts,
           parityReport,
           ...renderOut,
@@ -317,7 +436,7 @@ export async function POST(req: NextRequest) {
       ...renderOut,
       repairAttempts,
       parityReport,
-      project: db.projects[pIdx],
+      project: savedProject,
     });
   } catch (err) {
     return NextResponse.json(

@@ -308,6 +308,13 @@ export interface VideoProject {
     reason: string;
     approvedAt: string;
   }>;
+  overrideAuditLog?: Array<{
+    scope: "scene_approval" | "rights" | "technical_qa";
+    targetIds: string[];
+    reason: string;
+    approvedBy: string;
+    approvedAt: string;
+  }>;
   narrativeQa?: Record<string, unknown>;
   exportProfile?: "instagram_reels" | "youtube_shorts" | "tiktok";
   versionTag?: string;

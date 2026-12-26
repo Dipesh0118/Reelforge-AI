@@ -8,13 +8,13 @@ import {
   reinforceAppliedRules,
   upsertLearnedRule,
 } from "@/lib/rl-engine";
-import { readDb, writeDb } from "@/lib/storage";
+import { isOwnerAuthorized, readDb, updateProjectAtomic, writeDb } from "@/lib/storage";
 import { buildSurgicalPatchPrompt, selectTopKCompactRules } from "@/lib/token-optimizer";
 import { synthesizeSceneVoiceover } from "@/lib/voiceover-engine";
 import type { FeedbackComment } from "@/types/studio";
 
 export async function POST(req: NextRequest) {
-  const { response } = requireAuth(req);
+  const { response, clientId } = requireAuth(req);
   if (response) return response;
   const startedAt = Date.now();
   try {
@@ -41,13 +41,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const db = readDb();
+    const db = readDb(clientId);
     const projIdx = db.projects.findIndex((p) => p.id === projectId);
     if (projIdx === -1) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
-
     const project = db.projects[projIdx];
+    if (!isOwnerAuthorized(project.ownerClientId, clientId)) {
+      return NextResponse.json({ error: "Forbidden: project belongs to another client." }, { status: 403 });
+    }
     const sceneIdx = project.scenes.findIndex((s) => s.id === sceneId);
     if (sceneIdx === -1) {
       return NextResponse.json({ error: "Scene not found." }, { status: 404 });
@@ -195,15 +197,23 @@ export async function POST(req: NextRequest) {
       },
     ].slice(-30);
 
-    db.projects[projIdx] = updatedProject;
-    db.memory = memWithRule;
-    writeDb(db);
+    const savedProject = await updateProjectAtomic(
+      projectId,
+      (latest) => ({
+        ...updatedProject,
+        revision: latest.revision,
+      }),
+      { ownerClientId: clientId }
+    );
+    const freshDb = readDb();
+    freshDb.memory = memWithRule;
+    writeDb(freshDb);
 
     return NextResponse.json({
-      project: updatedProject,
+      project: savedProject,
       commentRecord,
       extractedRule,
-      memory: db.memory,
+      memory: freshDb.memory,
       fixSummary: patchResult.fixSummary,
     });
   } catch (err) {

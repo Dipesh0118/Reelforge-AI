@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE_NAME, signSessionToken, verifyClientCredentials } from "@/lib/auth";
+import { checkRateLimit, SESSION_COOKIE_NAME, signSessionToken, verifyClientCredentials } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
+  const callerKey =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip") ||
+    "local_login";
+  const limited = checkRateLimit(callerKey, "auth_login", 10, 60_000);
+  if (limited) return limited;
+
   try {
     const body = (await req.json()) as { clientId?: string; clientToken?: string };
     const clientId = (body.clientId || "").trim();

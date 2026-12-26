@@ -284,3 +284,35 @@ def test_unconfigured_env_url_returns_empty_no_hardcoded_fallback(monkeypatch) -
     monkeypatch.delenv("WIKIPEDIA_ACTION_API_URL", raising=False)
     monkeypatch.setenv("WIKIPEDIA_ACTION_API_URL", "")
     assert get_env_url("WIKIPEDIA_ACTION_API_URL") == ""
+
+
+def test_evaluate_scene_accepts_non_empty_required_actions() -> None:
+    import api.main as api_main
+    from api.schemas import Phase2EvaluateAssetRequest
+
+    req = Phase2EvaluateAssetRequest(
+        request_id="req_action_direct",
+        project_id="proj_action_direct",
+        scene_id="scene_001",
+        script_context={
+            "narration": "A person scans a QR code at a checkout counter.",
+            "visual_intent": "scanning_qr_code",
+        },
+        generated_asset={
+            "asset_id": "asset_1",
+            "asset_type": "image",
+            "storage_uri": "/generated/test.png",
+            "description": "person scanning qr code payment terminal",
+            "duration_seconds": 4.0,
+            "width": 1080,
+            "height": 1920,
+        },
+        expected={
+            "required_subjects": ["person", "qr code"],
+            "required_actions": ["scanning qr code"],
+            "must_not_have": ["watermark"],
+            "contains_factual_claim": False,
+        },
+    )
+    out = api_main.engine.orchestrate_evaluate_asset(req)
+    assert out["decision"]["op"] in ("APPROVE_SCENE", "REPAIR_ASSET", "REGENERATE", "HUMAN_REVIEW")

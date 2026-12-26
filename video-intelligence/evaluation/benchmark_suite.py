@@ -855,6 +855,10 @@ def run_rendered_mp4_production_benchmark(
         else {"total_clips": len(rendered_reports)}
     )
     summary = {
+        "benchmark_kind": "synthetic_renderer_benchmark",
+        "uses_synthetic_audio_and_canvas_fixtures": True,
+        "fixture_resolution": f"{width}x{height}@{fps}fps",
+        "production_target_resolution": "1080x1920@30fps",
         "total_rendered_videos": len(rendered_reports),
         "categories": sorted({r["category"] for r in rendered_reports}),
         "narrative_structures": sorted({r["narrative_structure"] for r in rendered_reports}),

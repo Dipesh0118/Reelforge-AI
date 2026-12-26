@@ -3,6 +3,13 @@ import os from "os";
 
 export type ResourceBucket = "job" | "export" | "tts";
 
+interface WaiterEntry {
+  label: string;
+  resolve: () => void;
+  reject: (err: Error) => void;
+  cancelled: boolean;
+}
+
 interface BucketState {
   maxConcurrent: number;
   active: number;
@@ -12,7 +19,13 @@ interface BucketState {
   lastError: string | null;
   lastCompletedAt: string | null;
   activeLabels: string[];
-  waiters: Array<() => void>;
+  waiters: WaiterEntry[];
+}
+
+export interface ResourceSlotOptions {
+  label?: string;
+  signal?: AbortSignal;
+  isCancelled?: () => boolean;
 }
 
 const BOOT_ID = crypto.randomBytes(6).toString("hex");
@@ -38,6 +51,24 @@ const BUCKETS: Record<ResourceBucket, BucketState> = {
   tts: createInitialBucket(2),
 };
 
+export function cancelQueuedResourceWaiter(label: string): number {
+  let removed = 0;
+  for (const st of Object.values(BUCKETS)) {
+    const remaining: WaiterEntry[] = [];
+    for (const w of st.waiters) {
+      if (w.label === label && !w.cancelled) {
+        w.cancelled = true;
+        removed += 1;
+        w.reject(new Error(`Task ${label} was cancelled while queued.`));
+      } else if (!w.cancelled) {
+        remaining.push(w);
+      }
+    }
+    st.waiters = remaining;
+  }
+  return removed;
+}
+
 /**
  * Apple Silicon Resource Scheduler (Phase 4A + Challenge A Hardened):
  * Serializes heavy jobs/exports and caps TTS workers while guaranteeing slot release
@@ -46,14 +77,44 @@ const BUCKETS: Record<ResourceBucket, BucketState> = {
 export async function withResourceSlot<T>(
   bucket: ResourceBucket,
   fn: () => Promise<T>,
-  label = "task"
+  labelOrOptions: string | ResourceSlotOptions = "task"
 ): Promise<T> {
+  const opts: ResourceSlotOptions =
+    typeof labelOrOptions === "string" ? { label: labelOrOptions } : labelOrOptions;
+  const label = opts.label || "task";
   const st = BUCKETS[bucket];
+
+  if (opts.signal?.aborted || opts.isCancelled?.()) {
+    throw new Error(`Task ${label} was cancelled before acquiring ${bucket} slot.`);
+  }
+
   if (st.active >= st.maxConcurrent) {
-    await new Promise<void>((resolve) => {
-      st.waiters.push(resolve);
+    await new Promise<void>((resolve, reject) => {
+      const entry: WaiterEntry = { label, resolve, reject, cancelled: false };
+      const onAbort = () => {
+        if (entry.cancelled) return;
+        entry.cancelled = true;
+        st.waiters = st.waiters.filter((w) => w !== entry);
+        reject(new Error(`Task ${label} was cancelled while queued.`));
+      };
+      if (opts.signal) {
+        opts.signal.addEventListener("abort", onAbort, { once: true });
+        const origResolve = entry.resolve;
+        entry.resolve = () => {
+          opts.signal?.removeEventListener("abort", onAbort);
+          origResolve();
+        };
+      }
+      st.waiters.push(entry);
     });
   }
+
+  if (opts.signal?.aborted || opts.isCancelled?.()) {
+    const next = st.waiters.shift();
+    if (next && !next.cancelled) next.resolve();
+    throw new Error(`Task ${label} was cancelled before execution.`);
+  }
+
   st.active += 1;
   if (st.active > st.peakActive) {
     st.peakActive = st.active;
@@ -65,6 +126,9 @@ export async function withResourceSlot<T>(
     // Brief memory-pressure yield if free RAM drops below 512MB
     if (os.freemem() < 512 * 1024 * 1024) {
       await new Promise((r) => setTimeout(r, 250));
+    }
+    if (opts.signal?.aborted || opts.isCancelled?.()) {
+      throw new Error(`Task ${label} was cancelled.`);
     }
     const result = await fn();
     st.completed += 1;
@@ -81,8 +145,13 @@ export async function withResourceSlot<T>(
       st.activeLabels.splice(idx, 1);
     }
     st.active = Math.max(0, st.active - 1);
-    const next = st.waiters.shift();
-    if (next) next();
+    while (st.waiters.length > 0) {
+      const next = st.waiters.shift();
+      if (next && !next.cancelled) {
+        next.resolve();
+        break;
+      }
+    }
     if (!failed && st.lastError && st.active === 0) {
       // Keep historical lastError only as diagnostic; slot itself is completely healthy
     }

@@ -15,7 +15,7 @@ export async function GET(
   if (!job) {
     return NextResponse.json({ error: "Job not found." }, { status: 404 });
   }
-  if (clientId && job.ownerClientId && job.ownerClientId !== clientId) {
+  if (clientId && (!job.ownerClientId || job.ownerClientId !== clientId)) {
     return NextResponse.json({ error: "Forbidden: job belongs to another client." }, { status: 403 });
   }
 
@@ -36,7 +36,7 @@ export async function GET(
   const project = job.projectId
     ? readDb().projects.find((p) => p.id === job.projectId) || null
     : null;
-  if (project && clientId && project.ownerClientId && project.ownerClientId !== clientId) {
+  if (project && clientId && (!project.ownerClientId || project.ownerClientId !== clientId)) {
     return NextResponse.json({ error: "Forbidden: project belongs to another client." }, { status: 403 });
   }
   return NextResponse.json({
@@ -56,7 +56,7 @@ export async function PATCH(
   if (!existing) {
     return NextResponse.json({ error: "Job not found." }, { status: 404 });
   }
-  if (clientId && existing.ownerClientId && existing.ownerClientId !== clientId) {
+  if (clientId && (!existing.ownerClientId || existing.ownerClientId !== clientId)) {
     return NextResponse.json({ error: "Forbidden: job belongs to another client." }, { status: 403 });
   }
   const body = (await req.json()) as { action?: "cancel" };

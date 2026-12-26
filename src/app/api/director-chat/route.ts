@@ -11,7 +11,7 @@ import {
   upsertLearnedRule,
 } from "@/lib/rl-engine";
 import { applyVoiceoverFeedbackFix } from "@/lib/script-fixer";
-import { readDb, writeDb } from "@/lib/storage";
+import { isOwnerAuthorized, readDb, updateProjectAtomic, writeDb } from "@/lib/storage";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import {
   executeGeminiWithKeyFailover,
@@ -117,7 +117,7 @@ function computeChatCacheHash(
 }
 
 export async function POST(req: NextRequest) {
-  const { response } = requireAuth(req);
+  const { response, clientId } = requireAuth(req);
   if (response) return response;
   try {
     const body = (await req.json()) as {
@@ -137,11 +137,14 @@ export async function POST(req: NextRequest) {
     const effectiveMsg =
       message || `Fix the ${pins.length} pinned frame(s) to improve motion, visuals, and clarity.`;
 
-    const db = readDb();
+    const db = readDb(clientId);
     if (!db.chatCache) db.chatCache = {};
 
     const projIdx = body.projectId ? db.projects.findIndex((p) => p.id === body.projectId) : -1;
     let project: VideoProject | null = projIdx >= 0 ? db.projects[projIdx] : null;
+    if (project && !isOwnerAuthorized(project.ownerClientId, clientId)) {
+      return NextResponse.json({ error: "Forbidden: project belongs to another client." }, { status: 403 });
+    }
 
     const { compactBlock } = project
       ? selectTopKCompactRules(db.memory.rules, project.archetype, 4, 4)
@@ -444,6 +447,14 @@ export async function POST(req: NextRequest) {
         hookScore: Math.min(99, project.hookScore + 1),
       });
 
+      project = await updateProjectAtomic(
+        project.id,
+        (latest) => ({
+          ...project!,
+          revision: latest.revision,
+        }),
+        { ownerClientId: clientId }
+      );
       db.projects[projIdx] = project;
       videoUpdated = true;
 

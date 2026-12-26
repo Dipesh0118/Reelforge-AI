@@ -58,6 +58,7 @@ export interface OrchestratedGenerateParams {
   jobId?: string;
   ownerClientId?: string;
   planOnly?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface OrchestratedGenerateOutput {
@@ -112,7 +113,12 @@ export function computeOrchestrationIdempotencyKey(params: OrchestratedGenerateP
     v: params.voiceMood || "auto",
     c: params.captionStyle || "auto",
     sp: params.voiceSpeed || 1.0,
-    r: (params.referenceImages || []).map((x) => `${x.name}:${x.role}`),
+    r: (params.referenceImages || []).map((x) => {
+      const contentHash = x.dataUrl
+        ? crypto.createHash("sha256").update(x.dataUrl).digest("hex").slice(0, 12)
+        : "empty";
+      return `${x.name}:${x.role}:${contentHash}`;
+    }),
     bp: `${bp.accountName}:${bp.endingStrategy || "branded_card"}:${bp.updatedAt}`,
   });
   return crypto.createHash("sha256").update(payload).digest("hex").slice(0, 20);
@@ -363,6 +369,8 @@ export async function executeOrchestratedGeneration(
         visualStyle: instructions || "cinematic_explainer",
         voiceStyle: params.voiceMood || "auto",
         hasReferenceImages: referenceImages.length > 0,
+        jobId,
+        signal: params.signal,
       });
       modelVersion = mlAnalysis.model_version || modelVersion;
       pushExecLog(
@@ -596,6 +604,15 @@ export async function executeOrchestratedGeneration(
             }))
             .filter((sa) => Boolean(sa.image_base64 || sa.storage_uri));
 
+          const derivedActions = [
+            sc.mlDecision?.visual_plan?.action,
+            ...(sc.mlDecision?.validation?.criteria || []).filter((c) =>
+              /(ing|action|motion|zoom|orbit|transition|typing|scanning|falling|orbiting|moving)/i.test(c)
+            ),
+          ]
+            .map((a) => (a || "").replace(/_/g, " ").trim())
+            .filter(Boolean);
+
           const evalRes = await callEvaluateSceneAsset({
             requestId: `${requestId}_ev_${i}_${attempt}`,
             projectId,
@@ -615,10 +632,13 @@ export async function executeOrchestratedGeneration(
             wordTimings: sc.wordTimings,
             subAssets,
             requiredSubjects: sc.mlDecision?.validation?.criteria?.filter((c) => !c.includes("vertical") && !c.includes("caption")) || [],
+            requiredActions: Array.from(new Set(derivedActions)),
             containsFactualClaim: sc.mlDecision?.validation?.contains_factual_claim,
             previousScene: i > 0 ? { visual_type: evaluatedScenes[i - 1]?.mlDecision?.visual_plan?.visual_type || "photorealistic" } : undefined,
             attemptNumber: attempt,
             maxAttempts,
+            jobId,
+            signal: params.signal,
           });
 
           finalDecision = evalRes.decision;
@@ -695,19 +715,42 @@ export async function executeOrchestratedGeneration(
           }
 
           if (finalDecision.op === "REGENERATE" && attempt < maxAttempts) {
+            const repairHints = (finalDecision.repair_instructions || []).filter(Boolean);
+            const failedCodes = finalDecision.failed_checks.map((f) => f.code);
+            const rejectedUrls = new Set(
+              [sc.generatedImageUrl, ...(sc.sceneImages || []).map((im) => im.url)].filter(Boolean) as string[]
+            );
             pushExecLog(
               {
                 stage: "REGENERATING",
                 sceneId: sc.id,
                 operation: "REGENERATE",
                 regenerationCount: attempt,
-                failedChecks: finalDecision.failed_checks.map((f) => f.code),
-                message: `Regenerating Scene #${i + 1} (attempt ${attempt + 1}/${maxAttempts}): ${finalDecision.reason}`,
+                failedChecks: failedCodes,
+                message: `Regenerating Scene #${i + 1} (attempt ${attempt + 1}/${maxAttempts}): ${finalDecision.reason} | Repair: ${repairHints.join("; ") || "refine visual match"}`,
               },
               { status: "REGENERATING", progressPercent: 80, currentStep: `Regenerating Scene #${i + 1}` }
             );
-            const refreshed = await attachWebVisualsToScenesWithAudit([sc], true, planTitle, true);
+            const repairedKeywords = [
+              sc.searchKeywords || "",
+              ...repairHints.slice(0, 2).map((h) => h.replace(/[^a-zA-Z0-9\s]/g, " ").trim()),
+            ]
+              .join(" ")
+              .trim()
+              .slice(0, 90);
+            const sceneForRegen: VideoScene = {
+              ...sc,
+              searchKeywords: repairedKeywords || sc.searchKeywords,
+              visualPrompt: `${sc.visualPrompt} | Repair directives (${finalDecision.reason}): ${repairHints.join("; ")}`.slice(0, 340),
+              generatedImageUrl: null,
+              sceneImages: [],
+            };
+            const refreshed = await attachWebVisualsToScenesWithAudit([sceneForRegen], true, planTitle, true);
             const nextSc = refreshed.scenes[0];
+            if (nextSc.generatedImageUrl && rejectedUrls.has(nextSc.generatedImageUrl) && (nextSc.sceneImages?.length || 0) > 1) {
+              const alt = nextSc.sceneImages?.find((im) => !rejectedUrls.has(im.url));
+              if (alt) nextSc.generatedImageUrl = alt.url;
+            }
             if (refreshed.imageSources[sc.id]) imageSources[sc.id] = refreshed.imageSources[sc.id];
             sc = {
               ...nextSc,
@@ -893,7 +936,12 @@ export async function executeOrchestratedGeneration(
     platform,
     archetype,
     targetAudience,
-    refNames: referenceImages.map((r) => `${r.name}:${r.role}`),
+    refNames: referenceImages.map((r) => {
+      const contentHash = r.dataUrl
+        ? crypto.createHash("sha256").update(r.dataUrl).digest("hex").slice(0, 12)
+        : "empty";
+      return `${r.name}:${r.role}:${contentHash}`;
+    }),
     topRuleIds: topRules.map((r) => `${r.id}:${r.updatedAt}`),
     armId: selectedArm.id,
   });
@@ -911,20 +959,27 @@ export async function executeOrchestratedGeneration(
     imageSources,
   });
 
+  const needsManualReview = anyAwaitingReview || mlFallbackUsed;
   pushExecLog(
     {
-      stage: anyAwaitingReview ? "AWAITING_REVIEW" : "COMPLETED",
-      operation: anyAwaitingReview ? "HUMAN_REVIEW" : "RENDER_VIDEO",
+      stage: needsManualReview ? "AWAITING_REVIEW" : "COMPLETED",
+      operation: needsManualReview ? "HUMAN_REVIEW" : "RENDER_VIDEO",
       modelVersion,
       durationMs: Date.now() - startedAt,
-      message: anyAwaitingReview
-        ? "Storyboard ready; one or more scenes flagged for human review before final export."
-        : "All scenes approved and ready for 9:16 final rendering.",
+      message: mlFallbackUsed
+        ? "ML offline fallback used — scenes were not ML-evaluated and require manual creator review before export."
+        : anyAwaitingReview
+          ? "Storyboard ready; one or more scenes flagged for human review before final export."
+          : "All scenes approved and ready for 9:16 final rendering.",
     },
     {
-      status: anyAwaitingReview ? "AWAITING_REVIEW" : "COMPLETED",
+      status: needsManualReview ? "AWAITING_REVIEW" : "COMPLETED",
       progressPercent: 100,
-      currentStep: anyAwaitingReview ? "Awaiting Human Review on flagged scene(s)" : "Approved & Ready to Export",
+      currentStep: mlFallbackUsed
+        ? "ML Offline Fallback — Awaiting Creator Review"
+        : anyAwaitingReview
+          ? "Awaiting Human Review on flagged scene(s)"
+          : "Approved & Ready to Export",
       projectId: projectDraft.id,
       modelVersion,
       usedFallback: mlFallbackUsed,

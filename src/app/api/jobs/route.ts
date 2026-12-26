@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit, requireAuth } from "@/lib/auth";
-import { findJobByIdempotencyKey, listRecentJobs, saveJobRecord, appendJobLog } from "@/lib/job-manager";
+import {
+  findJobByIdempotencyKey,
+  getJobRecord,
+  listRecentJobs,
+  registerJobAbortController,
+  saveJobRecord,
+  appendJobLog,
+} from "@/lib/job-manager";
 import { withResourceSlot } from "@/lib/resource-scheduler";
 import {
   computeOrchestrationIdempotencyKey,
@@ -64,17 +71,40 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
     });
 
-    // Launch serialized Apple Silicon background job via resource semaphore
-    void withResourceSlot("job", () =>
-      executeOrchestratedGeneration({ ...body, jobId, ownerClientId: clientId })
-    ).catch((err) => {
-      const msg = err instanceof Error ? err.message : "Orchestration failed";
-      appendJobLog(
-        jobId,
-        { stage: "FAILED", message: msg },
-        { status: msg.includes("cancelled") ? "CANCELLED" : "FAILED", error: msg, currentStep: "Failed" }
-      );
-    });
+    // Launch serialized Apple Silicon background job via cancellation-aware resource semaphore
+    const jobAbortController = new AbortController();
+    const unregisterAbort = registerJobAbortController(jobId, jobAbortController);
+
+    void withResourceSlot(
+      "job",
+      () =>
+        executeOrchestratedGeneration({
+          ...body,
+          jobId,
+          ownerClientId: clientId,
+          signal: jobAbortController.signal,
+        }),
+      {
+        label: jobId,
+        signal: jobAbortController.signal,
+        isCancelled: () => getJobRecord(jobId)?.status === "CANCELLED",
+      }
+    )
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : "Orchestration failed";
+        appendJobLog(
+          jobId,
+          { stage: msg.toLowerCase().includes("cancel") ? "CANCELLED" : "FAILED", message: msg },
+          {
+            status: msg.toLowerCase().includes("cancel") ? "CANCELLED" : "FAILED",
+            error: msg,
+            currentStep: msg.toLowerCase().includes("cancel") ? "Cancelled" : "Failed",
+          }
+        );
+      })
+      .finally(() => {
+        unregisterAbort();
+      });
 
     return NextResponse.json({ job: initialJob, deduplicated: false }, { status: 202 });
   } catch (err) {

@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { getEnvVar } from "@/lib/env-loader";
 import type { BanditArm, LearnedRule, MemoryState, VideoProject } from "@/types/studio";
 
 export interface CachedGeneration {
@@ -218,20 +219,33 @@ function ensureDirs(): void {
   });
 }
 
+export function isOwnerAuthorized(recordOwner: string | undefined, callerClientId: string | undefined): boolean {
+  if (!callerClientId) return true;
+  if (!recordOwner) return false;
+  return recordOwner === callerClientId;
+}
+
 /**
  * Reconciles `data/projects/*.json` against `index.json` so orphaned files are never dropped
  * and crashed/concurrent partial state recovers cleanly.
+ * Explicitly migrates legacy single-user local records missing ownerClientId to STUDIO_CLIENT_ID when configured.
  */
 export function reconcileProjectsStartup(): { indexed: number } {
   ensureDirs();
+  const defaultLocalOwner = (getEnvVar("STUDIO_CLIENT_ID") || "").trim() || undefined;
   const files = fs
     .readdirSync(PROJECTS_DIR)
     .filter((f) => f.endsWith(".json") && f !== "index.json");
   const rebuilt: ProjectIndexEntry[] = [];
   for (const f of files) {
     try {
-      const proj = JSON.parse(fs.readFileSync(path.join(PROJECTS_DIR, f), "utf-8")) as VideoProject;
+      const fullPath = path.join(PROJECTS_DIR, f);
+      const proj = JSON.parse(fs.readFileSync(fullPath, "utf-8")) as VideoProject;
       if (proj?.id) {
+        if (!proj.ownerClientId && defaultLocalOwner) {
+          proj.ownerClientId = defaultLocalOwner;
+          atomicWriteJson(fullPath, proj);
+        }
         rebuilt.push({
           id: proj.id,
           title: proj.title || "Untitled",
@@ -599,6 +613,25 @@ export function computeProjectVersionDiff(
       if (prev.animation !== sc.animation) changedFields.push(`animation (${prev.animation} -> ${sc.animation})`);
       if ((prev.generatedImageUrl || "") !== (sc.generatedImageUrl || "")) changedFields.push("visualUrl");
       if (Boolean(prev.lockedByUser) !== Boolean(sc.lockedByUser)) changedFields.push("lockedByUser");
+      if ((prev.visualPrompt || "") !== (sc.visualPrompt || "")) changedFields.push("visualPrompt");
+      if ((prev.searchKeywords || "") !== (sc.searchKeywords || "")) changedFields.push("searchKeywords");
+      if (JSON.stringify(prev.subQueries || []) !== JSON.stringify(sc.subQueries || [])) changedFields.push("subQueries");
+      if (
+        JSON.stringify((prev.sceneImages || []).map((i) => ({ u: i.url, r: i.rights?.status }))) !==
+        JSON.stringify((sc.sceneImages || []).map((i) => ({ u: i.url, r: i.rights?.status })))
+      ) {
+        changedFields.push("sceneImages/rights");
+      }
+      if ((prev.audioUrl || "") !== (sc.audioUrl || "")) changedFields.push("audioUrl");
+      if (Math.abs((prev.audioDurationSec || 0) - (sc.audioDurationSec || 0)) > 0.05) changedFields.push("audioDurationSec");
+      if ((prev.wordTimings?.length || 0) !== (sc.wordTimings?.length || 0)) changedFields.push("wordTimings");
+      if (prev.transitionIn !== sc.transitionIn) changedFields.push(`transitionIn (${prev.transitionIn} -> ${sc.transitionIn})`);
+      if (prev.sfx !== sc.sfx) changedFields.push(`sfx (${prev.sfx} -> ${sc.sfx})`);
+      if (Math.abs((prev.motionIntensity || 1) - (sc.motionIntensity || 1)) > 0.02) changedFields.push("motionIntensity");
+      if ((prev.referenceImageId || "") !== (sc.referenceImageId || "")) changedFields.push("referenceImageId");
+      if (JSON.stringify(prev.palette || []) !== JSON.stringify(sc.palette || [])) changedFields.push("palette");
+      if (prev.approvalStatus !== sc.approvalStatus) changedFields.push(`approvalStatus (${prev.approvalStatus} -> ${sc.approvalStatus})`);
+      if ((prev.evaluationResult?.op || "") !== (sc.evaluationResult?.op || "")) changedFields.push("evaluationResult");
       const orderMoved = prevPos !== idx || prev.index !== sc.index;
       if (orderMoved) {
         changedFields.push(`order (#${prevPos + 1} -> #${idx + 1})`);
@@ -741,7 +774,7 @@ export function readDb(ownerClientId?: string): StudioDatabase {
     if (!fs.existsSync(filePath)) continue;
     try {
       const proj = JSON.parse(fs.readFileSync(filePath, "utf-8")) as VideoProject;
-      if (ownerClientId && proj.ownerClientId && proj.ownerClientId !== ownerClientId) {
+      if (!isOwnerAuthorized(proj.ownerClientId, ownerClientId)) {
         continue;
       }
       projects.push(proj);
