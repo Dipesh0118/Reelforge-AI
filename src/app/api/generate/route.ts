@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     const captionPosition = body.captionPosition || "lower_safe";
     const captionSize = body.captionSize || "large";
     const referenceImages = Array.isArray(body.referenceImages) ? body.referenceImages.slice(0, 6) : [];
-    const voiceSpeed = Math.max(0.85, Math.min(1.3, Number(body.voiceSpeed) || 1.0));
+    const voiceSpeed = Math.max(0.88, Math.min(1.12, Number(body.voiceSpeed) || 1.0));
 
     const db = readDb();
     let archetype = classifyArchetype(ideaOrScript, instructions);

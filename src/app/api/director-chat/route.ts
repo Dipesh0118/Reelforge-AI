@@ -282,7 +282,10 @@ export async function POST(req: NextRequest) {
       const priorScenes: VideoScene[] = [...project.scenes];
       let nextScenes: VideoScene[] = [...project.scenes];
       const nextVoiceMood = directive.globalChanges?.voiceMood || project.voiceover.mood;
-      const nextVoiceSpeed = directive.globalChanges?.voiceSpeed || project.voiceover.speed;
+      const nextVoiceSpeed = Math.max(
+        0.88,
+        Math.min(1.12, Number(directive.globalChanges?.voiceSpeed || project.voiceover.speed || 1.0))
+      );
       const voiceSettingsChanged =
         Boolean(directive.globalChanges?.voiceMood) ||
         Boolean(directive.globalChanges?.voiceSpeed);

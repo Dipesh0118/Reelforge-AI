@@ -203,8 +203,9 @@ export async function synthesizeSceneVoiceover(params: {
     : params.lockedEdgeVoice
       ? [params.lockedEdgeVoice, params.lockedEdgeVoice]
       : [edgePreset.voice, edgePreset.backupVoice];
-  const speedDelta = Math.round(((params.speed || 1.0) - 1.0) * 100) + edgePreset.rateOffset;
-  const rateArg = `${speedDelta >= 0 ? "+" : ""}${Math.max(-25, Math.min(35, speedDelta))}%`;
+  const clampedSpeed = Math.max(0.88, Math.min(1.12, params.speed || 1.0));
+  const speedDelta = Math.round((clampedSpeed - 1.0) * 100) + Math.min(2, edgePreset.rateOffset);
+  const rateArg = `${speedDelta >= 0 ? "+" : ""}${Math.max(-12, Math.min(14, speedDelta))}%`;
 
   for (const voiceName of voicesToTry) {
     try {
@@ -300,7 +301,7 @@ export async function synthesizeSceneVoiceover(params: {
   // 2. Fallback: macOS local `say` if offline
   if (process.platform === "darwin") {
     const macPreset = MACOS_FALLBACK_MAP[params.mood] || MACOS_FALLBACK_MAP.energetic;
-    const rate = Math.round(macPreset.baseRate * Math.max(0.8, Math.min(1.35, params.speed || 1.0)));
+    const rate = Math.round(macPreset.baseRate * Math.max(0.88, Math.min(1.12, params.speed || 1.0)));
     const aiffPath = path.join(AUDIO_DIR, `${safeId}.aiff`);
 
     try {

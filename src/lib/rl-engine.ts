@@ -226,7 +226,7 @@ export function computeWordTimings(voiceoverText: string, startSec: number, dura
 
 export function recalculateSceneTimeline(project: VideoProject): VideoProject {
   const rawTotal = project.scenes.reduce(
-    (acc, s) => acc + Math.max(1.8, Math.min(25.0, s.durationSec), s.audioDurationSec ? s.audioDurationSec + 0.1 : 0),
+    (acc, s) => acc + Math.max(1.8, Math.min(45.0, s.durationSec), s.audioDurationSec ? s.audioDurationSec + 0.1 : 0),
     0
   );
   const maxDur = project.targetDurationSec;
@@ -236,7 +236,7 @@ export function recalculateSceneTimeline(project: VideoProject): VideoProject {
   let cursor = 0;
   const scenes = project.scenes.map((scene, index) => {
     const audioFloor = scene.audioDurationSec ? Number((scene.audioDurationSec + 0.1).toFixed(2)) : 1.8;
-    const baseDur = Math.max(audioFloor, Math.min(25.0, scene.durationSec));
+    const baseDur = Math.max(audioFloor, Math.min(45.0, scene.durationSec));
     // Never shrink a scene shorter than its spoken audio file (prevents cross-scene audio/visual bleed)
     const scaled = scaleFactor < 1.0 ? Number((baseDur * scaleFactor).toFixed(2)) : Number(baseDur.toFixed(2));
     const duration = Math.max(audioFloor, scaled);

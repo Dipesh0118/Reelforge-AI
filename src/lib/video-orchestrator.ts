@@ -268,7 +268,7 @@ export async function executeOrchestratedGeneration(
   const captionPosition = params.captionPosition || "lower_safe";
   const captionSize = params.captionSize || "large";
   const referenceImages = Array.isArray(params.referenceImages) ? params.referenceImages.slice(0, 6) : [];
-  const voiceSpeed = Math.max(0.85, Math.min(1.3, Number(params.voiceSpeed) || 1.0));
+  const voiceSpeed = Math.max(0.88, Math.min(1.12, Number(params.voiceSpeed) || 1.0));
 
   const db = readDb();
   let archetype = classifyArchetype(ideaOrScript, instructions);
@@ -778,10 +778,13 @@ export async function executeOrchestratedGeneration(
     const rawContentDur = mergedScenes.reduce((acc, s) => acc + Math.max(1.5, s.durationSec), 0);
     if (rawContentDur > contentBudget) {
       const scale = contentBudget / rawContentDur;
-      mergedScenes = mergedScenes.map((sc) => ({
-        ...sc,
-        durationSec: Math.max(1.6, Number((sc.durationSec * scale).toFixed(2))),
-      }));
+      mergedScenes = mergedScenes.map((sc) => {
+        const audioFloor = sc.audioDurationSec ? sc.audioDurationSec + 0.12 : 1.6;
+        return {
+          ...sc,
+          durationSec: Math.max(audioFloor, Number((sc.durationSec * scale).toFixed(2))),
+        };
+      });
     }
   }
   const projectDraftBase = recalculateSceneTimeline({
