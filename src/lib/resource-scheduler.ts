@@ -88,7 +88,7 @@ export async function withResourceSlot<T>(
     throw new Error(`Task ${label} was cancelled before acquiring ${bucket} slot.`);
   }
 
-  if (st.active >= st.maxConcurrent) {
+  if (st.active >= st.maxConcurrent || st.waiters.length > 0) {
     await new Promise<void>((resolve, reject) => {
       const entry: WaiterEntry = { label, resolve, reject, cancelled: false };
       const onAbort = () => {
@@ -107,18 +107,35 @@ export async function withResourceSlot<T>(
       }
       st.waiters.push(entry);
     });
+    // Permit was already reserved/transferred to this waiter by the finishing task
+  } else {
+    st.active += 1;
+    if (st.active > st.peakActive) {
+      st.peakActive = st.active;
+    }
   }
 
+  const releasePermitOrTransfer = () => {
+    const idx = st.activeLabels.indexOf(label);
+    if (idx !== -1) {
+      st.activeLabels.splice(idx, 1);
+    }
+    while (st.waiters.length > 0) {
+      const next = st.waiters.shift();
+      if (next && !next.cancelled) {
+        // Transfer active permit directly to next FIFO waiter without decrementing st.active
+        next.resolve();
+        return;
+      }
+    }
+    st.active = Math.max(0, st.active - 1);
+  };
+
   if (opts.signal?.aborted || opts.isCancelled?.()) {
-    const next = st.waiters.shift();
-    if (next && !next.cancelled) next.resolve();
+    releasePermitOrTransfer();
     throw new Error(`Task ${label} was cancelled before execution.`);
   }
 
-  st.active += 1;
-  if (st.active > st.peakActive) {
-    st.peakActive = st.active;
-  }
   st.activeLabels.push(label);
 
   let failed = false;
@@ -140,18 +157,7 @@ export async function withResourceSlot<T>(
     st.lastError = err instanceof Error ? err.message : String(err);
     throw err;
   } finally {
-    const idx = st.activeLabels.indexOf(label);
-    if (idx !== -1) {
-      st.activeLabels.splice(idx, 1);
-    }
-    st.active = Math.max(0, st.active - 1);
-    while (st.waiters.length > 0) {
-      const next = st.waiters.shift();
-      if (next && !next.cancelled) {
-        next.resolve();
-        break;
-      }
-    }
+    releasePermitOrTransfer();
     if (!failed && st.lastError && st.active === 0) {
       // Keep historical lastError only as diagnostic; slot itself is completely healthy
     }

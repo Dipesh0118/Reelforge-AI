@@ -3,10 +3,9 @@ import { requireAuth } from "@/lib/auth";
 import { computeWordTimings } from "@/lib/rl-engine";
 import {
   ConcurrencyConflictError,
+  isOwnerAuthorized,
   readDb,
-  saveProjectVersion,
-  withProjectWriteLock,
-  writeDb,
+  updateProjectAtomic,
 } from "@/lib/storage";
 import { buildCanonicalTimeline, EXPORT_PLATFORM_PROFILES } from "@/lib/timeline";
 import { regenerateSingleSceneVisual } from "@/lib/visual-fetcher";
@@ -70,79 +69,87 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "projectId is required" }, { status: 400 });
     }
 
-    return await withProjectWriteLock(projectId, async () => {
-      const db = readDb(clientId);
-      const pIdx = db.projects.findIndex((p) => p.id === projectId);
-      if (pIdx === -1) {
-        return NextResponse.json({ error: "Project not found" }, { status: 404 });
-      }
-      const project = db.projects[pIdx];
-      if (
-        body.expectedRevision !== undefined &&
-        (project.revision || 0) !== body.expectedRevision
-      ) {
-        throw new ConcurrencyConflictError(
-          `Stale project revision ${body.expectedRevision}; latest is ${project.revision || 0}.`
-        );
-      }
-      if (body.expectedUpdatedAt && project.updatedAt !== body.expectedUpdatedAt) {
-        throw new ConcurrencyConflictError(
-          `Project modified concurrently (expected ${body.expectedUpdatedAt}, found ${project.updatedAt}).`
-        );
-      }
-      saveProjectVersion(project, `Before ${body.mode || "scene_edit"}`);
+    const db = readDb(clientId);
+    const project = db.projects.find((p) => p.id === projectId);
+    if (!project) {
+      return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
+    if (!isOwnerAuthorized(project.ownerClientId, clientId)) {
+      return NextResponse.json({ error: "Forbidden: project belongs to another client." }, { status: 403 });
+    }
+    const baseRevision = project.revision || 0;
+    if (body.expectedRevision !== undefined && baseRevision !== body.expectedRevision) {
+      throw new ConcurrencyConflictError(
+        `Stale project revision ${body.expectedRevision}; latest is ${baseRevision}.`
+      );
+    }
+    if (body.expectedUpdatedAt && project.updatedAt !== body.expectedUpdatedAt) {
+      throw new ConcurrencyConflictError(
+        `Project modified concurrently (expected ${body.expectedUpdatedAt}, found ${project.updatedAt}).`
+      );
+    }
 
-      if (body.mode === "export_profile" && body.exportProfile) {
-        const prof = EXPORT_PLATFORM_PROFILES[body.exportProfile];
-        const updated = {
-          ...project,
-          platform: body.exportProfile,
-          exportProfile: body.exportProfile,
-          revision: (project.revision || 0) + 1,
-          brandProfile: project.brandProfile
-            ? {
-                ...project.brandProfile,
-                safeAreaTopPx: prof.safeAreaTopPx,
-                safeAreaBottomPx: prof.safeAreaBottomPx,
-              }
-            : project.brandProfile,
-          updatedAt: new Date().toISOString(),
-        };
-        updated.canonicalTimeline = buildCanonicalTimeline(updated);
-        db.projects[pIdx] = updated;
-        writeDb(db);
-        return NextResponse.json({ project: updated });
-      }
-
-      const sceneId = (body.sceneId || "").trim();
-      const sIdx = project.scenes.findIndex((s) => s.id === sceneId);
-      if (sIdx === -1) {
-        return NextResponse.json({ error: "Scene not found in project" }, { status: 404 });
-      }
-
-      const scenes = [...project.scenes];
-      const target = scenes[sIdx];
-
-      if (body.mode === "lock") {
-        scenes[sIdx] = { ...target, lockedByUser: !target.lockedByUser };
-      } else if (body.mode === "reorder") {
-        const swapIdx = body.direction === "up" ? sIdx - 1 : sIdx + 1;
-        if (swapIdx < 0 || swapIdx >= scenes.length) {
-          return NextResponse.json({ error: "Cannot move scene beyond timeline boundary" }, { status: 400 });
+    if (body.mode === "export_profile" && body.exportProfile) {
+      const prof = EXPORT_PLATFORM_PROFILES[body.exportProfile];
+      const exportProfile = body.exportProfile;
+      const updated = await updateProjectAtomic(
+        projectId,
+        (latest) => {
+          const next = {
+            ...latest,
+            platform: exportProfile,
+            exportProfile,
+            brandProfile: latest.brandProfile
+              ? {
+                  ...latest.brandProfile,
+                  safeAreaTopPx: prof.safeAreaTopPx,
+                  safeAreaBottomPx: prof.safeAreaBottomPx,
+                }
+              : latest.brandProfile,
+          };
+          next.canonicalTimeline = buildCanonicalTimeline(next);
+          return next;
+        },
+        {
+          ownerClientId: clientId,
+          expectedRevision: body.expectedRevision ?? baseRevision,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+          snapshotLabel: "Before export_profile",
         }
-        if (target.lockedByUser || scenes[swapIdx].lockedByUser) {
-          return NextResponse.json({ error: "Unlock both scenes before reordering" }, { status: 409 });
-        }
-        const tmp = scenes[swapIdx];
-        scenes[swapIdx] = target;
-        scenes[sIdx] = tmp;
-      } else if (body.mode === "visual") {
-        const refreshed = await regenerateSingleSceneVisual(target, project.title);
-        scenes[sIdx] = {
-          ...refreshed.scene,
-          regenerationCount: (target.regenerationCount || 0) + 1,
-          approvalStatus: "approved",
-          humanApprovedOverride: {
+      );
+      return NextResponse.json({ project: updated });
+    }
+
+    const sceneId = (body.sceneId || "").trim();
+    const sIdx = project.scenes.findIndex((s) => s.id === sceneId);
+    if (sIdx === -1) {
+      return NextResponse.json({ error: "Scene not found in project" }, { status: 404 });
+    }
+
+    // Perform potentially slow visual/TTS operations OUTSIDE any filesystem lock
+    const scenes = [...project.scenes];
+    const target = scenes[sIdx];
+
+    if (body.mode === "lock") {
+      scenes[sIdx] = { ...target, lockedByUser: !target.lockedByUser };
+    } else if (body.mode === "reorder") {
+      const swapIdx = body.direction === "up" ? sIdx - 1 : sIdx + 1;
+      if (swapIdx < 0 || swapIdx >= scenes.length) {
+        return NextResponse.json({ error: "Cannot move scene beyond timeline boundary" }, { status: 400 });
+      }
+      if (target.lockedByUser || scenes[swapIdx].lockedByUser) {
+        return NextResponse.json({ error: "Unlock both scenes before reordering" }, { status: 409 });
+      }
+      const tmp = scenes[swapIdx];
+      scenes[swapIdx] = target;
+      scenes[sIdx] = tmp;
+    } else if (body.mode === "visual") {
+      const refreshed = await regenerateSingleSceneVisual(target, project.title);
+      scenes[sIdx] = {
+        ...refreshed.scene,
+        regenerationCount: (target.regenerationCount || 0) + 1,
+        approvalStatus: "approved",
+        humanApprovedOverride: {
             approvedBy: clientId || "creator",
             reason: "Targeted single-scene visual refresh",
             timestamp: new Date().toISOString(),
@@ -271,23 +278,30 @@ export async function POST(req: NextRequest) {
       }
 
       const recomputed = recomputeTimelineCursors(scenes);
-      const updatedProject = {
-        ...project,
-        revision: (project.revision || 0) + 1,
-        scenes: recomputed.scenes,
-        totalDurationSec: recomputed.totalDurationSec,
-        updatedAt: new Date().toISOString(),
-      };
-      updatedProject.canonicalTimeline = buildCanonicalTimeline(updatedProject);
-      db.projects[pIdx] = updatedProject;
-      writeDb(db);
+      const updatedProject = await updateProjectAtomic(
+        projectId,
+        (latest) => {
+          const next = {
+            ...latest,
+            scenes: recomputed.scenes,
+            totalDurationSec: recomputed.totalDurationSec,
+          };
+          next.canonicalTimeline = buildCanonicalTimeline(next);
+          return next;
+        },
+        {
+          ownerClientId: clientId,
+          expectedRevision: body.expectedRevision ?? baseRevision,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+          snapshotLabel: `Before ${body.mode || "scene_edit"}`,
+        }
+      );
 
       return NextResponse.json({
         project: updatedProject,
         mode: body.mode || "update",
         sceneId,
       });
-    });
   } catch (err) {
     if (err instanceof ConcurrencyConflictError) {
       return NextResponse.json({ error: err.message, conflict: true }, { status: 409 });

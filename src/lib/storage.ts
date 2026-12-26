@@ -331,8 +331,14 @@ export function listProjectVersions(
   for (const f of fs.readdirSync(projVersionsDir)) {
     if (!f.endsWith(".json")) continue;
     try {
-      const snap = JSON.parse(fs.readFileSync(path.join(projVersionsDir, f), "utf-8")) as ProjectVersionSnapshot;
-      if (ownerClientId && snap.ownerClientId && snap.ownerClientId !== ownerClientId) continue;
+      const snapPath = path.join(projVersionsDir, f);
+      const snap = JSON.parse(fs.readFileSync(snapPath, "utf-8")) as ProjectVersionSnapshot;
+      const defaultLocalOwner = (getEnvVar("STUDIO_CLIENT_ID") || "").trim() || undefined;
+      if (!snap.ownerClientId && defaultLocalOwner) {
+        snap.ownerClientId = defaultLocalOwner;
+        atomicWriteJson(snapPath, snap);
+      }
+      if (!isOwnerAuthorized(snap.ownerClientId, ownerClientId)) continue;
       items.push({
         versionId: snap.versionId,
         projectId: snap.projectId,
@@ -371,7 +377,7 @@ export async function withProjectWriteLock<T>(projectId: string, fn: () => Promi
     } catch {
       try {
         const st = fs.statSync(lockDir);
-        if (Date.now() - st.mtimeMs > 10_000) {
+        if (Date.now() - st.mtimeMs > 30_000) {
           fs.rmSync(lockDir, { recursive: true, force: true });
           continue;
         }
@@ -501,14 +507,19 @@ export function restoreProjectVersion(
   if (!fs.existsSync(snapPath)) return null;
   try {
     const snap = JSON.parse(fs.readFileSync(snapPath, "utf-8")) as ProjectVersionSnapshot;
-    if (ownerClientId && snap.ownerClientId && snap.ownerClientId !== ownerClientId) return null;
+    const defaultLocalOwner = (getEnvVar("STUDIO_CLIENT_ID") || "").trim() || undefined;
+    if (!snap.ownerClientId && defaultLocalOwner) {
+      snap.ownerClientId = defaultLocalOwner;
+      atomicWriteJson(snapPath, snap);
+    }
+    if (!isOwnerAuthorized(snap.ownerClientId, ownerClientId)) return null;
 
     let currentProj: VideoProject | null = null;
     let preRollbackVersionId: string | undefined;
     if (fs.existsSync(curPath)) {
       try {
         currentProj = JSON.parse(fs.readFileSync(curPath, "utf-8")) as VideoProject;
-        if (ownerClientId && currentProj.ownerClientId && currentProj.ownerClientId !== ownerClientId) return null;
+        if (!isOwnerAuthorized(currentProj.ownerClientId, ownerClientId)) return null;
         // Challenge D: Rollback preserves current state as a new pre-rollback snapshot instead of destroying history
         const preSnap = saveProjectVersion(currentProj, `Pre-rollback snapshot before restoring ${versionId}`);
         preRollbackVersionId = preSnap.versionId;
@@ -588,8 +599,8 @@ export function computeProjectVersionDiff(
   try {
     const snap = JSON.parse(fs.readFileSync(snapPath, "utf-8")) as ProjectVersionSnapshot;
     const cur = JSON.parse(fs.readFileSync(curPath, "utf-8")) as VideoProject;
-    if (ownerClientId && snap.ownerClientId && snap.ownerClientId !== ownerClientId) return null;
-    if (ownerClientId && cur.ownerClientId && cur.ownerClientId !== ownerClientId) return null;
+    if (!isOwnerAuthorized(snap.ownerClientId, ownerClientId)) return null;
+    if (!isOwnerAuthorized(cur.ownerClientId, ownerClientId)) return null;
 
     const oldP = snap.project;
     const oldById = new Map(oldP.scenes.map((s, pos) => [s.id, { scene: s, pos }]));

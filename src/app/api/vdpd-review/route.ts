@@ -12,7 +12,7 @@ import {
   upsertLearnedRule,
 } from "@/lib/rl-engine";
 import { applyVoiceoverFeedbackFix } from "@/lib/script-fixer";
-import { readDb, saveProjectVersion, writeDb } from "@/lib/storage";
+import { isOwnerAuthorized, readDb, saveProjectVersion, updateProjectAtomic, writeDb } from "@/lib/storage";
 import { buildCanonicalTimeline } from "@/lib/timeline";
 import { attachWebVisualsToScenesWithAudit } from "@/lib/visual-fetcher";
 import { synthesizeProjectVoiceovers, synthesizeSceneVoiceover } from "@/lib/voiceover-engine";
@@ -42,14 +42,14 @@ export async function POST(req: NextRequest) {
       humanClarity?: number;
     };
 
-    const db = readDb();
+    const db = readDb(clientId);
     const pIdx = db.projects.findIndex((p) => p.id === body.projectId);
     if (pIdx === -1) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
 
     const project = db.projects[pIdx];
-    if (clientId && project.ownerClientId && project.ownerClientId !== clientId) {
+    if (!isOwnerAuthorized(project.ownerClientId, clientId)) {
       return NextResponse.json({ error: "Forbidden: project belongs to another client." }, { status: 403 });
     }
 
@@ -78,10 +78,17 @@ export async function POST(req: NextRequest) {
           ? { ...project.intelligenceMeta, approvedForRender: true }
           : undefined,
       };
-      db.projects[pIdx] = updatedProject;
-      db.memory = applyBanditReward(db.memory, project.armId, 0.5);
-      db.memory = reinforceAppliedRules(db.memory, project.appliedRuleIds, 0.4);
-      writeDb(db);
+      const savedProject = await updateProjectAtomic(
+        updatedProject.id,
+        (latest) => ({ ...updatedProject, revision: latest.revision }),
+        { ownerClientId: clientId }
+      );
+      const freshDb = readDb();
+      freshDb.memory = applyBanditReward(freshDb.memory, project.armId, 0.5);
+      freshDb.memory = reinforceAppliedRules(freshDb.memory, project.appliedRuleIds, 0.4);
+      writeDb(freshDb);
+      db.memory = freshDb.memory;
+      db.projects[pIdx] = savedProject;
 
       appendAuditFix({
         projectId: updatedProject.id,
@@ -304,17 +311,24 @@ export async function POST(req: NextRequest) {
           ? `Avoid mismatched scene images across project: ${promptHint || userNote || "enforce strict subject match per scene"}`.slice(0, 130)
           : `Content & narration rule: ${userNote || "never read stage directions aloud; keep tight spoken pacing"}`.slice(0, 130);
 
-      db.projects[pIdx] = updatedProject;
-      db.memory = applyBanditReward(db.memory, project.armId, -0.35);
-      db.memory = reinforceAppliedRules(db.memory, project.appliedRuleIds, -0.15);
-      db.memory = upsertLearnedRule(db.memory, {
+      const savedProject = await updateProjectAtomic(
+        updatedProject.id,
+        (latest) => ({ ...updatedProject, revision: latest.revision }),
+        { ownerClientId: clientId }
+      );
+      const freshDb = readDb();
+      freshDb.memory = applyBanditReward(freshDb.memory, project.armId, -0.35);
+      freshDb.memory = reinforceAppliedRules(freshDb.memory, project.appliedRuleIds, -0.15);
+      freshDb.memory = upsertLearnedRule(freshDb.memory, {
         archetype: "global",
         category: rejectTarget === "content" ? "voiceover" : "visuals",
         kind: "avoid_mistake",
         ruleText: preventiveRuleText,
         sourceComment: userNote || `Bulk reject_all (${rejectTarget})`,
       }).memory;
-      writeDb(db);
+      writeDb(freshDb);
+      db.memory = freshDb.memory;
+      db.projects[pIdx] = savedProject;
 
       appendAuditFix({
         projectId: updatedProject.id,
@@ -547,9 +561,14 @@ export async function POST(req: NextRequest) {
     };
     updatedProject.canonicalTimeline = buildCanonicalTimeline(updatedProject);
 
-    db.projects[pIdx] = updatedProject;
-    db.memory = applyBanditReward(db.memory, project.armId, body.decision === "approve" ? 0.5 : -0.25);
-    db.memory = reinforceAppliedRules(db.memory, project.appliedRuleIds, body.decision === "approve" ? 0.4 : -0.1);
+    const savedProject = await updateProjectAtomic(
+      updatedProject.id,
+      (latest) => ({ ...updatedProject, revision: latest.revision }),
+      { ownerClientId: clientId }
+    );
+    const freshDb = readDb();
+    freshDb.memory = applyBanditReward(freshDb.memory, project.armId, body.decision === "approve" ? 0.5 : -0.25);
+    freshDb.memory = reinforceAppliedRules(freshDb.memory, project.appliedRuleIds, body.decision === "approve" ? 0.4 : -0.1);
     const voRuleIntent = /(?:don'?t|dont|do not|stop|never|remove)\s+(?:say|read|speak)|not\s+(?:a\s+)?part\s+of\s+(?:the\s+)?script|instruction/i.test(
       body.preferenceReason || ""
     );
@@ -561,7 +580,7 @@ export async function POST(req: NextRequest) {
         : body.preferenceReason?.slice(0, 130) || "";
 
     if (preventiveRuleText) {
-      db.memory = upsertLearnedRule(db.memory, {
+      freshDb.memory = upsertLearnedRule(freshDb.memory, {
         archetype: body.decision !== "approve" ? "global" : project.archetype,
         category: voRuleIntent ? "voiceover" : "visuals",
         kind: body.decision === "approve" ? "prefer" : "avoid_mistake",
@@ -569,7 +588,9 @@ export async function POST(req: NextRequest) {
         sourceComment: body.preferenceReason || reasons.join(", "),
       }).memory;
     }
-    writeDb(db);
+    writeDb(freshDb);
+    db.memory = freshDb.memory;
+    db.projects[pIdx] = savedProject;
 
     appendAuditFix({
       projectId: updatedProject.id,

@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { isOwnerAuthorized } from "@/lib/storage";
 import type { FramePin, VideoProject } from "@/types/studio";
 
 export interface SceneAuditEntry {
@@ -32,6 +33,7 @@ export interface ChatFixAuditEntry {
 
 export interface VideoAuditRecord {
   projectId: string;
+  ownerClientId?: string;
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -191,25 +193,27 @@ function migrateLegacyAuditIfNeeded(): void {
   }
 }
 
-export function readAuditByProjectId(projectId: string): VideoAuditRecord | null {
+export function readAuditByProjectId(projectId: string, ownerClientId?: string): VideoAuditRecord | null {
   ensureAuditsDir();
   migrateLegacyAuditIfNeeded();
   const file = path.join(AUDITS_DIR, `${sanitizeId(projectId)}.json`);
   if (!fs.existsSync(file)) return null;
   try {
-    return JSON.parse(fs.readFileSync(file, "utf-8")) as VideoAuditRecord;
+    const rec = JSON.parse(fs.readFileSync(file, "utf-8")) as VideoAuditRecord;
+    if (!isOwnerAuthorized(rec.ownerClientId, ownerClientId)) return null;
+    return rec;
   } catch {
     return null;
   }
 }
 
-export function readAuditLog(): VideoAuditRecord[] {
+export function readAuditLog(ownerClientId?: string): VideoAuditRecord[] {
   ensureAuditsDir();
   migrateLegacyAuditIfNeeded();
   const index = readIndex();
   const records: VideoAuditRecord[] = [];
   for (const entry of index) {
-    const rec = readAuditByProjectId(entry.projectId);
+    const rec = readAuditByProjectId(entry.projectId, ownerClientId);
     if (rec) records.push(rec);
   }
   return records;
@@ -228,6 +232,7 @@ export function recordGenerationAudit(params: {
 
   const entry: VideoAuditRecord = {
     projectId: project.id,
+    ownerClientId: project.ownerClientId,
     title: project.title,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,

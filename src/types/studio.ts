@@ -177,6 +177,7 @@ export interface AssetRightsRecord {
   attributionRequired: boolean;
   attributionText: string;
   retrievedAt: string;
+  provenance?: "CREATOR_OWNED" | "AI_GENERATED" | "LICENSED_STOCK" | "PUBLIC_DOMAIN" | "UNKNOWN_ORIGIN";
   status: "VERIFIED_COMMERCIAL" | "UNKNOWN_LICENSE" | "NON_COMMERCIAL_RESTRICTED" | "FIRST_PARTY";
 }
 

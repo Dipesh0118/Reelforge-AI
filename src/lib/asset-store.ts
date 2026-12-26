@@ -1,7 +1,63 @@
 import fs from "fs";
 import path from "path";
 import { decodeJsonB64, encodeJsonB64, runSqlExec, runSqlQuery, sqlEscape } from "@/lib/sqlite-db";
+import { isOwnerAuthorized, readDb } from "@/lib/storage";
 import type { AssetRecord } from "@/types/intelligence";
+
+export interface MediaRegistryEntry {
+  storageUri: string;
+  projectId: string;
+  ownerClientId?: string;
+  mimeType?: string;
+  visibility: "private" | "public";
+}
+
+export function verifyMediaOwnership(
+  relPath: string,
+  callerClientId: string | undefined
+): { authorized: boolean; knownOwner?: string; projectId?: string } {
+  const cleanRel = relPath.split("?")[0].replace(/^\/+/, "");
+  const normalizedUrl = cleanRel.startsWith("generated/") ? `/${cleanRel}` : `/generated/${cleanRel}`;
+
+  // 1. Check authoritative projects on disk for matching scene visuals, sub-beats, audio, or exports
+  const allProjects = readDb().projects;
+  for (const proj of allProjects) {
+    const matchesExport = cleanRel === `generated/exports/${proj.id}.mp4` || cleanRel === `exports/${proj.id}.mp4`;
+    const matchesScene = proj.scenes.some(
+      (s) =>
+        (s.generatedImageUrl && s.generatedImageUrl.split("?")[0] === normalizedUrl) ||
+        (s.audioUrl && s.audioUrl.split("?")[0] === normalizedUrl) ||
+        (s.sceneImages || []).some((im) => im.url && im.url.split("?")[0] === normalizedUrl) ||
+        (s.subBeatAssets || []).some((sb) => sb.url && sb.url.split("?")[0] === normalizedUrl)
+    );
+    if (matchesExport || matchesScene) {
+      return {
+        authorized: isOwnerAuthorized(proj.ownerClientId, callerClientId),
+        knownOwner: proj.ownerClientId,
+        projectId: proj.id,
+      };
+    }
+  }
+
+  // 2. Check SQLite asset records
+  const rows = runSqlQuery<{ project_id: string; payload_b64: string }>(
+    `SELECT project_id, payload_b64 FROM assets ORDER BY created_at DESC LIMIT 300;`
+  );
+  for (const row of rows) {
+    const rec = decodeJsonB64<AssetRecord>(row.payload_b64);
+    if (rec && rec.storageUri && rec.storageUri.split("?")[0] === normalizedUrl) {
+      const ownerProj = allProjects.find((p) => p.id === rec.projectId);
+      return {
+        authorized: isOwnerAuthorized(ownerProj?.ownerClientId, callerClientId),
+        knownOwner: ownerProj?.ownerClientId,
+        projectId: rec.projectId,
+      };
+    }
+  }
+
+  // Fail closed when an authenticated caller requests an unowned/unknown media file
+  return { authorized: !callerClientId };
+}
 
 export function saveAssetRecord(record: AssetRecord): AssetRecord {
   const payloadB64 = encodeJsonB64(record);

@@ -1,9 +1,11 @@
 import fs from "fs";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
+import { verifyMediaOwnership } from "@/lib/asset-store";
 import { requireAuth } from "@/lib/auth";
 
 const GENERATED_ROOT = path.resolve(process.cwd(), "public", "generated");
+const PRIVATE_MEDIA_ROOT = path.resolve(process.cwd(), "data", "private_media");
 
 const MIME_BY_EXT: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -19,7 +21,7 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
-  const { response } = requireAuth(req);
+  const { response, clientId } = requireAuth(req);
   if (response) return response;
 
   const { path: segments } = await context.params;
@@ -32,15 +34,25 @@ export async function GET(
     return NextResponse.json({ error: "Invalid path." }, { status: 400 });
   }
 
-  const resolved = path.resolve(GENERATED_ROOT, joined);
-  if (!resolved.startsWith(`${GENERATED_ROOT}${path.sep}`)) {
+  const privateResolved = path.resolve(PRIVATE_MEDIA_ROOT, joined);
+  const publicResolved = path.resolve(GENERATED_ROOT, joined);
+  const isPrivateValid = privateResolved.startsWith(`${PRIVATE_MEDIA_ROOT}${path.sep}`) && fs.existsSync(privateResolved) && fs.statSync(privateResolved).isFile();
+  const isPublicValid = publicResolved.startsWith(`${GENERATED_ROOT}${path.sep}`) && fs.existsSync(publicResolved) && fs.statSync(publicResolved).isFile();
+
+  if (!privateResolved.startsWith(`${PRIVATE_MEDIA_ROOT}${path.sep}`) && !publicResolved.startsWith(`${GENERATED_ROOT}${path.sep}`)) {
     return NextResponse.json({ error: "Forbidden path." }, { status: 403 });
   }
 
-  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+  if (!isPrivateValid && !isPublicValid) {
     return NextResponse.json({ error: "Media file not found." }, { status: 404 });
   }
 
+  const ownership = verifyMediaOwnership(joined, clientId);
+  if (!ownership.authorized) {
+    return NextResponse.json({ error: "Forbidden: media asset belongs to another client." }, { status: 403 });
+  }
+
+  const resolved = isPrivateValid ? privateResolved : publicResolved;
   const ext = path.extname(resolved).toLowerCase();
   const contentType = MIME_BY_EXT[ext] || "application/octet-stream";
   const bytes = fs.readFileSync(resolved);

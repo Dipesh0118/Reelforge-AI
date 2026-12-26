@@ -54,15 +54,19 @@ export function killJobProcesses(jobId: string): { aborted: number; killed: numb
   if (children) {
     for (const ch of children) {
       try {
-        if (!ch.killed) {
+        const isAlive = ch.exitCode === null && ch.signalCode === null;
+        if (isAlive) {
           ch.kill("SIGTERM");
-          setTimeout(() => {
+          const timer = setTimeout(() => {
             try {
-              if (!ch.killed) ch.kill("SIGKILL");
+              if (ch.exitCode === null && ch.signalCode === null) {
+                ch.kill("SIGKILL");
+              }
             } catch {
               // ignore
             }
           }, 800);
+          ch.once("exit", () => clearTimeout(timer));
           killed += 1;
         }
       } catch {

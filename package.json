@@ -10,7 +10,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:all": "npx tsc --noEmit && npm run build && cd video-intelligence && .venv/bin/python -m pytest -v tests/test_api.py tests/test_factual_research_and_claims.py tests/test_frozen_p0_p1_invariants.py tests/test_phase1_to_3_adversarial.py tests/test_decision_engine_and_gates.py tests/test_hardware_and_registry.py tests/test_models_and_training.py tests/test_phase2_orchestration.py tests/test_phase3_capabilities.py tests/test_phase4_production.py tests/test_preprocessing_and_feedback.py tests/test_script_parser_regression.py"
+    "test:unit": "npx tsc --noEmit && cd video-intelligence && .venv/bin/python -m pytest -v tests/test_factual_research_and_claims.py tests/test_frozen_p0_p1_invariants.py tests/test_decision_engine_and_gates.py tests/test_hardware_and_registry.py tests/test_models_and_training.py tests/test_preprocessing_and_feedback.py tests/test_script_parser_regression.py",
+    "test:integration": "cd video-intelligence && .venv/bin/python -m pytest -v tests/test_api.py tests/test_phase2_orchestration.py tests/test_phase3_capabilities.py tests/test_phase4_production.py && cd .. && node scripts/verify-p0-p1-contracts.mjs && node scripts/verify-script-parser.mjs",
+    "test:adversarial": "cd video-intelligence && .venv/bin/python -m pytest -v tests/test_phase1_to_3_adversarial.py && cd .. && node scripts/verify-adversarial-p0-p1.mjs && node scripts/verify-challenges.mjs",
+    "test:production": "cd video-intelligence && .venv/bin/python -m pytest -v tests/test_challenges_a_b_c_d.py",
+    "test:all": "npm run build && npm run test:unit && npm run test:integration && npm run test:adversarial && npm run test:production"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

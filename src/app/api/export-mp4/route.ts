@@ -208,15 +208,40 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Gate 2: Fail-closed Asset Rights & Copyright Compliance Gate across ALL used assets
-    const isFirstPartyAssetUrl = (url: string | null | undefined): boolean => {
-      if (!url) return true;
-      return url.startsWith("/generated/") || url.startsWith("data:image/") || url.startsWith("/api/media/");
+    // Gate 2: Fail-closed Asset Rights & Copyright Compliance Gate across ALL used assets (provenance-based, never URL-prefix-based)
+    const creatorRefDataUrls = new Set((project.referenceImages || []).map((r) => r.dataUrl).filter(Boolean));
+    const hasClearedProvenance = (
+      rights: { provenance?: string; status?: string; commercialAllowed?: boolean } | undefined,
+      source: string | undefined,
+      url: string | null | undefined
+    ): boolean => {
+      if (rights) {
+        if (rights.provenance === "CREATOR_OWNED" || rights.status === "FIRST_PARTY") return true;
+        if (rights.commercialAllowed && rights.status === "VERIFIED_COMMERCIAL") return true;
+        return false;
+      }
+      if (source === "canvas_diagram" || source === "procedural_canvas" || source === "user_reference") return true;
+      if (url && creatorRefDataUrls.has(url)) return true;
+      return false;
     };
 
-    const restrictedRightsViolations: Array<{ sceneIndex: number; assetId: string; source: string; license: string; status: string }> = [];
+    const restrictedRightsViolations: Array<{
+      sceneIndex: number;
+      assetId: string;
+      source: string;
+      license: string;
+      provenance: string;
+      status: string;
+    }> = [];
     const seenAssetIds = new Set<string>();
-    const recordViolation = (v: { sceneIndex: number; assetId: string; source: string; license: string; status: string }) => {
+    const recordViolation = (v: {
+      sceneIndex: number;
+      assetId: string;
+      source: string;
+      license: string;
+      provenance: string;
+      status: string;
+    }) => {
       if (seenAssetIds.has(v.assetId)) return;
       seenAssetIds.add(v.assetId);
       restrictedRightsViolations.push(v);
@@ -225,83 +250,86 @@ export async function POST(req: NextRequest) {
     for (const scene of project.scenes) {
       const imgs = scene.sceneImages || [];
       for (const img of imgs) {
-        if (!img.rights) {
-          if (!isFirstPartyAssetUrl(img.url)) {
-            recordViolation({
-              sceneIndex: scene.index,
-              assetId: img.url || `scene_${scene.index}_img`,
-              source: img.source || "unknown",
-              license: "missing_rights_metadata",
-              status: "UNKNOWN_LICENSE",
-            });
-          }
-        } else if (!img.rights.commercialAllowed || img.rights.status === "NON_COMMERCIAL_RESTRICTED" || img.rights.status === "UNKNOWN_LICENSE") {
+        if (!hasClearedProvenance(img.rights, img.source, img.url)) {
           recordViolation({
             sceneIndex: scene.index,
-            assetId: img.rights.assetId || img.url || `scene_${scene.index}`,
-            source: img.rights.provider || img.source,
-            license: img.rights.license,
-            status: img.rights.status,
+            assetId: img.rights?.assetId || img.url || `scene_${scene.index}_img`,
+            source: img.rights?.provider || img.source || "unknown",
+            license: img.rights?.license || "missing_rights_metadata",
+            provenance: img.rights?.provenance || "UNKNOWN_ORIGIN",
+            status: img.rights?.status || "UNKNOWN_LICENSE",
           });
         }
       }
-      if (scene.generatedImageUrl && !isFirstPartyAssetUrl(scene.generatedImageUrl)) {
+      if (scene.generatedImageUrl) {
         const matchedImg = imgs.find((i) => i.url === scene.generatedImageUrl);
-        if (!matchedImg || !matchedImg.rights) {
+        if (!hasClearedProvenance(matchedImg?.rights, matchedImg?.source, scene.generatedImageUrl)) {
           recordViolation({
             sceneIndex: scene.index,
-            assetId: scene.generatedImageUrl,
-            source: matchedImg?.source || "external",
-            license: "missing_rights_metadata",
-            status: "UNKNOWN_LICENSE",
+            assetId: matchedImg?.rights?.assetId || scene.generatedImageUrl,
+            source: matchedImg?.source || "unknown",
+            license: matchedImg?.rights?.license || "missing_rights_metadata",
+            provenance: matchedImg?.rights?.provenance || "UNKNOWN_ORIGIN",
+            status: matchedImg?.rights?.status || "UNKNOWN_LICENSE",
           });
         }
       }
       for (const sub of scene.subBeatAssets || []) {
-        if (sub.url && !isFirstPartyAssetUrl(sub.url)) {
+        if (sub.url) {
           const matchedSub = imgs.find((i) => i.url === sub.url);
-          if (!matchedSub || !matchedSub.rights) {
+          if (!hasClearedProvenance(matchedSub?.rights, sub.source || matchedSub?.source, sub.url)) {
             recordViolation({
               sceneIndex: scene.index,
-              assetId: sub.url,
-              source: sub.source || "external",
-              license: "missing_rights_metadata",
-              status: "UNKNOWN_LICENSE",
+              assetId: matchedSub?.rights?.assetId || sub.url,
+              source: sub.source || matchedSub?.source || "unknown",
+              license: matchedSub?.rights?.license || "missing_rights_metadata",
+              provenance: matchedSub?.rights?.provenance || "UNKNOWN_ORIGIN",
+              status: matchedSub?.rights?.status || "UNKNOWN_LICENSE",
             });
           }
         }
       }
     }
 
-    if (restrictedRightsViolations.length > 0 && !rightsOverrideReason) {
+    const approvedAssetIdSet = new Set(
+      (body.rightsOverride?.assetIds || []).map((id) => id.trim()).filter(Boolean)
+    );
+    const uncoveredViolations = restrictedRightsViolations.filter((v) => {
+      if (!rightsOverrideReason) return true;
+      return !approvedAssetIdSet.has(v.assetId);
+    });
+
+    if (uncoveredViolations.length > 0) {
       return NextResponse.json(
         {
-          error: `${restrictedRightsViolations.length} visual asset(s) failed commercial license clearance (${restrictedRightsViolations.map((v) => `Scene #${v.sceneIndex + 1}:${v.license}`).join(", ")}). Replace asset or supply rightsOverride.`,
+          error: `${uncoveredViolations.length} visual asset(s) failed commercial license clearance (${uncoveredViolations.map((v) => `Scene #${v.sceneIndex + 1}:${v.assetId}:${v.license}`).join(", ")}). Replace asset or supply rightsOverride with explicit assetIds and reason.`,
           blockedByRightsGate: true,
           requiredOverrideScope: "rights",
-          rightsViolations: restrictedRightsViolations,
+          rightsViolations: uncoveredViolations,
         },
         { status: 409 }
       );
     }
 
-    const recordedRightsOverrides =
-      restrictedRightsViolations.length > 0 && rightsOverrideReason
-        ? restrictedRightsViolations.map((v) => ({
-            assetId: v.assetId,
-            approvedBy: clientId || "creator",
-            reason: rightsOverrideReason,
-            approvedAt: nowIso,
-          }))
-        : [];
+    const overriddenViolations = restrictedRightsViolations.filter(
+      (v) => Boolean(rightsOverrideReason) && approvedAssetIdSet.has(v.assetId)
+    );
+    const recordedRightsOverrides = overriddenViolations.map((v) => ({
+      assetId: v.assetId,
+      approvedBy: clientId || "creator",
+      reason: rightsOverrideReason,
+      approvedAt: nowIso,
+    }));
     if (recordedRightsOverrides.length > 0) {
-      overrideAuditEntries.push({
-        scope: "rights",
-        targetIds: restrictedRightsViolations.map((v) => v.assetId),
-        reason: rightsOverrideReason,
-        approvedBy: clientId || "creator",
-        approvedAt: nowIso,
-      });
+      for (const ov of overriddenViolations) {
+        overrideAuditEntries.push({
+          scope: "rights",
+          targetIds: [ov.assetId],
+          reason: rightsOverrideReason,
+          approvedBy: clientId || "creator",
+          approvedAt: nowIso,
+        });
+      }
     }
 
     let workingProject = JSON.parse(JSON.stringify(project)) as typeof project;
