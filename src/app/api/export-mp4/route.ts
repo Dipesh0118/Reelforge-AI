@@ -209,6 +209,21 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Gate 1b: Block export if any scene still has an active rejected visual without explicit human override
+    const rejectedVisualScenes = project.scenes.filter(
+      (s) => s.visualRankingStatus === "rejected" && !s.humanApprovedOverride
+    );
+    if (rejectedVisualScenes.length > 0 && !sceneOverrideReason) {
+      return NextResponse.json(
+        {
+          error: `${rejectedVisualScenes.length} scene(s) have a rejected visual (${rejectedVisualScenes.map((s) => `#${s.index + 1}`).join(", ")}). Replace or select an approved candidate before exporting.`,
+          blockedByRejectedVisualGate: true,
+          rejectedSceneIndices: rejectedVisualScenes.map((s) => s.index),
+        },
+        { status: 409 }
+      );
+    }
+
     // Gate 2: Fail-closed Asset Rights & Copyright Compliance Gate across ALL used assets (verified provenance only, never descriptive source labels alone)
     const creatorRefDataUrls = new Set((project.referenceImages || []).map((r) => r.dataUrl).filter(Boolean));
     const creatorRefIds = new Set((project.referenceImages || []).map((r) => r.id).filter(Boolean));

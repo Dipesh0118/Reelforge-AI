@@ -969,6 +969,15 @@ def _render_project_to_mp4_locked(
         for idx, sc in enumerate(scenes):
             raw_dur = max(1.5, float(sc.get("durationSec") or 4.0))
             dur = max(1.5, round(raw_dur * content_scale, 3))
+            # Never truncate spoken narration: probe actual audio duration before finalizing frame count
+            audio_src_pre = _resolve_public_path(base_dir, sc.get("audioUrl"))
+            scene_muted_pre = bool(sc.get("muted", False))
+            if audio_src_pre is not None and not scene_muted_pre:
+                actual_dur_pre = _probe_audio_duration(audio_src_pre)
+                if actual_dur_pre is not None:
+                    min_safe_dur = round(actual_dur_pre / AUDIO_MIX_CONFIG["max_atempo"] + 0.06, 3)
+                    if min_safe_dur > dur:
+                        dur = min_safe_dur
             n_frames = max(6, int(round(dur * fps)))
             dur = n_frames / float(fps)  # Quantize duration cleanly to exact frame count
             sc_id = str(sc.get("id") or f"scene_{idx}")

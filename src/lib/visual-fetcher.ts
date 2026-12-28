@@ -276,8 +276,10 @@ async function rankPoolWithMl<T extends { url: string; searchText: string; isPor
   const feedbackByUrl = new Map<string, { mlScore: number; hardPass: boolean; reason: string; rejectedCount: number; rankingStatus: VisualRankingStatus }>();
   if (pool.length === 0) return { ordered: pool, rankingStatus: "not_evaluated", feedbackByUrl };
   try {
+    const envHint = scene.mlDecision?.visual_plan?.environment || "";
+    const lightingHint = scene.mlDecision?.visual_plan?.lighting || "";
     const mlRes = await callRankVisualCandidates({
-      narration: `${scene.voiceoverText} ${query}`.trim(),
+      narration: `${scene.voiceoverText} ${query} ${envHint} ${lightingHint}`.trim(),
       sceneRole: scene.beatType || "build",
       emotion: scene.mlDecision?.emotion || "curiosity",
       mustHave: queryWords.slice(0, 4),
@@ -986,8 +988,7 @@ async function fetchOneQueryVisual(
       })),
       queryWords
     );
-    const best = rankedCross.ordered[0] || crossPool[0];
-    const fb = rankedCross.feedbackByUrl.get(best.url);
+    const best = rankedCross.ordered[0];
     const candidates: VisualCandidate[] = crossPool.map((c, idx) => {
       const cFb = rankedCross.feedbackByUrl.get(c.url);
       return {
@@ -1005,6 +1006,32 @@ async function fetchOneQueryVisual(
         rights: c.rights,
       };
     });
+    if (!best) {
+      // Every stock candidate failed hard ML/quality gates: do NOT force-accept a rejected photo
+      return {
+        url: "",
+        keywords: query,
+        source: "animated_explainer_canvas",
+        rankingStatus: "rejected",
+        candidates,
+        mlFeedback: {
+          mlScore: candidates[0]?.semanticScore ?? 0,
+          hardPass: false,
+          reason: candidates[0]?.rejectionReasons?.[0] || "All stock candidates failed semantic/quality gates",
+          rejectedCount: candidates.length,
+        },
+        motif: subMotif,
+        preferCanvasDiagram: false,
+        rights: buildAssetRightsRecord({
+          provider: "reelforge_canvas",
+          assetId: `${fileKey}-rejected-fallback`,
+          sourceUrl: "internal://reelforge-canvas",
+          creator: "ReelForge Procedural Stage",
+          license: "FIRST_PARTY",
+        }),
+      };
+    }
+    const fb = rankedCross.feedbackByUrl.get(best.url);
     return {
       ...best,
       rankingStatus: fb?.rankingStatus || rankedCross.rankingStatus,

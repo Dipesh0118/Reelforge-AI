@@ -90,6 +90,7 @@ export interface VoiceSynthesisResult {
   alignmentGranularity?: "PHRASE" | "ESTIMATED";
   alignmentConfidence?: number;
   timingStatus?: "phrase_aligned" | "estimated";
+  alignmentNote?: string;
   cueCount?: number;
 }
 
@@ -269,8 +270,11 @@ export async function synthesizeSceneVoiceover(params: {
             wordTimings: vttTimings.length > 0 ? vttTimings : undefined,
             alignmentSource: vttTimings.length > 0 ? "edge_tts_vtt" : "acoustic_energy_weighted",
             alignmentGranularity: vttTimings.length > 0 ? "PHRASE" : "ESTIMATED",
-            alignmentConfidence: vttTimings.length > 0 ? 0.84 : 0.45,
             timingStatus: vttTimings.length > 0 ? "phrase_aligned" : "estimated",
+            alignmentNote:
+              vttTimings.length > 0
+                ? "Phrase-level VTT boundary estimation (not forced word alignment)"
+                : "Estimated timing fallback (no VTT boundaries)",
             cueCount: vttTimings.length,
           };
         }
@@ -283,8 +287,11 @@ export async function synthesizeSceneVoiceover(params: {
           wordTimings: vttTimings.length > 0 ? vttTimings : undefined,
           alignmentSource: vttTimings.length > 0 ? "edge_tts_vtt" : "acoustic_energy_weighted",
           alignmentGranularity: vttTimings.length > 0 ? "PHRASE" : "ESTIMATED",
-          alignmentConfidence: vttTimings.length > 0 ? 0.84 : 0.45,
           timingStatus: vttTimings.length > 0 ? "phrase_aligned" : "estimated",
+          alignmentNote:
+            vttTimings.length > 0
+              ? "Phrase-level VTT boundary estimation (not forced word alignment)"
+              : "Estimated timing fallback (no VTT boundaries)",
           cueCount: vttTimings.length,
         };
       }

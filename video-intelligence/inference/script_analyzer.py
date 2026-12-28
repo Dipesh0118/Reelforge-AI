@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 import uuid
+from pathlib import Path
 from typing import Any
 
 from datasets.schema import EmotionLabel, SceneRepresentation, StandardScriptRepresentation, VisualCategory
-from feature_extraction.text_features import tokenize_semantic
+from feature_extraction.text_features import compute_hashed_text_embedding, cosine_similarity, tokenize_semantic
 from models.specialists import EmotionClassifier, SceneTypeClassifier
 
 _SUBJECT_NOUNS = [
@@ -159,7 +160,90 @@ def _parse_header_duration(header: str, body: str) -> float | None:
     return None
 
 
-def segment_script_sentences(raw_script: str) -> list[dict[str, Any]]:
+_BEAT_GEMINI_COOLDOWN_UNTIL: float = 0.0
+
+
+def _consult_gemini_beat_groups_cached(
+    sentences: list[str],
+    base_dir: Path | None = None,
+) -> list[list[int]] | None:
+    """Cache-first Gemini grouping of sentences into semantic beats (returns index groups only, never alters narration)."""
+    global _BEAT_GEMINI_COOLDOWN_UNTIL
+    import hashlib
+    import json
+    import os
+    import time
+    import httpx
+
+    if len(sentences) <= 1:
+        return [[0]] if sentences else []
+
+    norm_key = hashlib.sha256("||".join(" ".join(s.lower().split()) for s in sentences).encode("utf-8")).hexdigest()[:20]
+    cache_path = (base_dir / "data" / "cache" / "beat_grouping_cache.json") if base_dir else None
+    cache_data: dict[str, list[list[int]]] = {}
+    if cache_path and cache_path.exists():
+        try:
+            cache_data = json.loads(cache_path.read_text("utf-8"))
+            if norm_key in cache_data and isinstance(cache_data[norm_key], list):
+                return cache_data[norm_key]
+        except Exception:
+            cache_data = {}
+
+    if time.time() < _BEAT_GEMINI_COOLDOWN_UNTIL:
+        return None
+
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    base_url = os.environ.get("GEMINI_API_BASE_URL", "").strip().rstrip("/")
+    model = os.environ.get("GEMINI_MODEL", "gemini-flash-latest").strip()
+    if not api_key or not base_url:
+        return None
+
+    numbered = "\n".join(f"{i}: {s}" for i, s in enumerate(sentences))
+    prompt = (
+        "Group these consecutive script sentences into semantic storytelling beats for a short-form video. "
+        "Keep connected setup/explanation sentences together; start a new beat on contrast, reveal, or new visual moment. "
+        'Reply ONLY JSON {"groups": [[0,1], [2], ...]} covering every index 0..'
+        + str(len(sentences) - 1)
+        + " in order.\nSentences:\n"
+        + numbered[:1500]
+    )
+    try:
+        resp = httpx.post(
+            f"{base_url}/{model}:generateContent",
+            headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
+            json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.1, "maxOutputTokens": 120}},
+            timeout=4.5,
+        )
+        if resp.status_code == 429 or resp.status_code >= 500:
+            _BEAT_GEMINI_COOLDOWN_UNTIL = time.time() + 120.0
+            return None
+        if resp.status_code != 200:
+            return None
+        raw = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+        start, end = raw.find("{"), raw.rfind("}")
+        if start >= 0 and end > start:
+            parsed = json.loads(raw[start : end + 1])
+            groups = parsed.get("groups")
+            if isinstance(groups, list):
+                flat = [idx for g in groups if isinstance(g, list) for idx in g]
+                if flat == list(range(len(sentences))):
+                    if cache_path:
+                        cache_path.parent.mkdir(parents=True, exist_ok=True)
+                        cache_data[norm_key] = groups
+                        cache_path.write_text(json.dumps(cache_data, indent=2), encoding="utf-8")
+                    return groups
+    except Exception:
+        _BEAT_GEMINI_COOLDOWN_UNTIL = time.time() + 60.0
+    return None
+
+
+def segment_script_sentences(
+    raw_script: str,
+    *,
+    base_dir: Path | None = None,
+    m5: EmotionClassifier | None = None,
+    allow_gemini: bool = True,
+) -> list[dict[str, Any]]:
     """Supports structured markdown scripts (## SCENE N, ### Scene 1 (0-7 sec), **Visual:**, End with text) OR raw prose."""
     scene_blocks = re.findall(
         r"(?:^|\n)\s*#{1,3}\s*(?:\*{1,2})?((?:SCENE\s+\d+|FINAL\s+SCENE)[^\n]*)\n([\s\S]*?)(?=(?:\n\s*#{1,3}\s*(?:\*{1,2})?(?:SCENE\s+\d+|FINAL\s+SCENE|EDITING|Production\s+Instructions?|Production\s+Notes?|Voiceover|Editing)|\Z))",
@@ -219,27 +303,45 @@ def segment_script_sentences(raw_script: str) -> list[dict[str, Any]]:
     if not sentences:
         return []
 
-    # Semantic beat grouping for unstructured prose:
-    # Merge consecutive sentences that continue the same explanatory/context beat,
-    # while breaking into a new beat on contrast/reveal/hook/CTA shifts or word budget > 32.
-    _SHIFT_RX = re.compile(
-        r"^(?:but|however|yet|suddenly|meanwhile|instead|actually|what if|imagine|try this|here'?s (?:the|why|how)|now|finally|so|therefore)\b",
-        re.I,
-    )
+    # Tier 1: Cache-first Gemini semantic beat grouping (returns index groups only; narration stays 100% verbatim)
+    if allow_gemini and len(sentences) > 1:
+        gem_groups = _consult_gemini_beat_groups_cached(sentences, base_dir=base_dir)
+        if gem_groups:
+            return [
+                {
+                    "header": f"SCENE {i+1}",
+                    "narration": " ".join(sentences[idx] for idx in grp),
+                    "visual_direction": "",
+                    "on_screen_text": "",
+                    "end_screen_text": "",
+                    "duration_sec": None,
+                }
+                for i, grp in enumerate(gem_groups[:12])
+                if grp
+            ]
+
+    # Tier 2: ML semantic similarity (cosine over embeddings) + M5 emotion continuity fallback (no hardcoded shift words)
+    embs = [compute_hashed_text_embedding(s) for s in sentences]
+    emotions = [m5.predict(s)["emotion"] if m5 is not None else "curiosity" for s in sentences]
     beats: list[str] = []
     buf: list[str] = []
-    for s in sentences:
+    for i, s in enumerate(sentences):
         if not buf:
             buf.append(s)
             continue
         buf_words = sum(len(x.split()) for x in buf)
         s_words = len(s.split())
-        is_shift = bool(_SHIFT_RX.search(s)) or ("?" in buf[-1] and not "?" in s)
-        if is_shift or (buf_words + s_words > 32) or len(buf) >= 2:
+        sim = cosine_similarity(embs[i - 1], embs[i])
+        same_emotion = emotions[i - 1] == emotions[i]
+        # Keep connected short setup/follow-up or high-similarity same-emotion sentences together
+        should_merge = (buf_words < 12 and buf_words + s_words <= 24) or (
+            sim >= 0.22 and same_emotion and buf_words + s_words <= 34 and len(buf) < 2
+        )
+        if should_merge:
+            buf.append(s)
+        else:
             beats.append(" ".join(buf))
             buf = [s]
-        else:
-            buf.append(s)
     if buf:
         beats.append(" ".join(buf))
 
@@ -259,9 +361,10 @@ def segment_script_sentences(raw_script: str) -> list[dict[str, Any]]:
 class ScriptIntelligenceAnalyzer:
     """Runs M4 (SceneTypeClassifier), M5 (EmotionClassifier), and structured semantic rules."""
 
-    def __init__(self, m4: SceneTypeClassifier, m5: EmotionClassifier) -> None:
+    def __init__(self, m4: SceneTypeClassifier, m5: EmotionClassifier, base_dir: Path | None = None) -> None:
         self.m4 = m4
         self.m5 = m5
+        self.base_dir = base_dir
 
     def analyze(
         self,
@@ -274,7 +377,7 @@ class ScriptIntelligenceAnalyzer:
     ) -> StandardScriptRepresentation:
         first_line = script_text.strip().splitlines()[0] if script_text.strip() else ""
         inferred_topic = topic.strip() or re.sub(r"[#*]", "", first_line).strip()[:80] or "AI Video Story"
-        segments = segment_script_sentences(script_text)
+        segments = segment_script_sentences(script_text, base_dir=self.base_dir, m5=self.m5)
         if not segments:
             segments = [{"header": "SCENE 1", "narration": inferred_topic, "on_screen_text": inferred_topic.upper()[:36]}]
 
@@ -288,10 +391,11 @@ class ScriptIntelligenceAnalyzer:
         explicit_total = sum(float(s["duration_sec"]) for s in segments if s.get("duration_sec"))
         raw_sum = sum(raw_speech_secs) or 1.0
         scale_to_budget = (
-            min(1.25, max(0.75, duration_seconds / raw_sum))
+            min(1.25, max(0.45, duration_seconds / raw_sum))
             if explicit_total <= 0 and duration_seconds > 0
             else 1.0
         )
+        min_slot_dur = min(2.2, max(1.4, (duration_seconds / max(1, total)) * 0.85)) if (explicit_total <= 0 and duration_seconds > 0) else 2.2
 
         cursor = 0.0
         scenes: list[SceneRepresentation] = []
@@ -321,7 +425,7 @@ class ScriptIntelligenceAnalyzer:
 
             on_screen = str(seg.get("on_screen_text") or "").strip() or " ".join(tokenize_semantic(narration)[:4]).upper() or inferred_topic.upper()[:32]
             est_speech = raw_speech_secs[idx]
-            seg_dur = float(seg["duration_sec"]) if seg.get("duration_sec") else round(max(2.2, min(16.0, est_speech * scale_to_budget)), 2)
+            seg_dur = float(seg["duration_sec"]) if seg.get("duration_sec") else round(max(min_slot_dur, min(16.0, est_speech * scale_to_budget)), 2)
             start_t = round(cursor, 2)
             end_t = round(cursor + seg_dur, 2)
             cursor = end_t

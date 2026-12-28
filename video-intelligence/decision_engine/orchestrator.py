@@ -175,7 +175,7 @@ class VideoIntelligenceEngine:
             self.m9 = PreferenceRankerMLP.load(ckpt_dir)
             self.m10 = ReferenceSceneMatcherModel.load(ckpt_dir)
             self.m11 = ScriptArchetypeClassifier.load(ckpt_dir)
-        self.script_analyzer = ScriptIntelligenceAnalyzer(self.m4, self.m5)
+        self.script_analyzer = ScriptIntelligenceAnalyzer(self.m4, self.m5, base_dir=self.base_dir)
         return ckpt_dir.name if ckpt_dir else None
 
     def analyze_script(

@@ -29,6 +29,20 @@ def test_semantic_beat_grouping_splits_on_contrast_and_groups_explanations() -> 
     assert beats[1]["narration"].startswith("But sometimes")
 
 
+def test_connected_suspense_pair_stays_one_beat_and_budget_does_not_overrun() -> None:
+    from decision_engine.orchestrator import VideoIntelligenceEngine
+    from inference.script_analyzer import segment_script_sentences
+
+    suspense = "Imagine you're walking alone at night. But what happens when you hear footsteps behind you?"
+    beats = segment_script_sentences(suspense)
+    assert len(beats) == 1
+
+    eng = VideoIntelligenceEngine(ROOT_DIR)
+    ten_lines = "\n".join([f"Scene {i+1} explains a quick detail about stars." for i in range(10)])
+    parsed = eng.analyze_script(ten_lines, topic="Stars", duration_seconds=20.0)
+    assert parsed.duration_seconds <= 20.5
+
+
 def test_narrative_director_does_not_award_hook_or_payoff_unconditionally() -> None:
     from decision_engine.narrative_director import evaluate_narrative_and_pacing
 
