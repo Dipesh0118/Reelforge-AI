@@ -1,13 +1,15 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { computeVisualAssetIdentity } from "@/lib/asset-store";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import type { AssetRightsRecord, VideoScene } from "@/types/studio";
 
 const VISUALS_DIR = path.join(process.cwd(), "data", "private_media", "visuals");
 const AI_KEYFRAME_CACHE_FILE = path.join(process.cwd(), "data", "cache", "ai-keyframe-cache.json");
-const EVAL_VERSION = "vision_multidim_v2";
+const EVAL_VERSION = "vision_multidim_v3";
 const PREP_VERSION = "portrait_9_16_v1";
+const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface KeyframeEvalDimensions {
   subjectMatch: boolean;
@@ -30,6 +32,7 @@ export interface GeneratedMediaResult {
   evalDimensions?: KeyframeEvalDimensions;
   contentHash?: string;
   cacheHit?: boolean;
+  createdAt?: string;
   rights: AssetRightsRecord;
 }
 
@@ -126,11 +129,28 @@ function buildStoryboardPrompt(
 export async function evaluateGeneratedKeyframe(
   buf: Buffer,
   scene: VideoScene
-): Promise<{ approved: boolean; reason: string; evaluated: boolean; dimensions?: KeyframeEvalDimensions }> {
+): Promise<{
+  approved: boolean;
+  reason: string;
+  evaluated: boolean;
+  dimensions?: KeyframeEvalDimensions;
+  evaluatorModel: string;
+  evaluatorVersion: string;
+  evaluatedAt: string;
+}> {
   const apiKey = getEnvVar("OPENAI_API_KEY");
   const baseUrl = getEnvUrl("OPENAI_API_BASE_URL") || "https://api.openai.com/v1";
+  const evaluatorModel = "gpt-4o-mini";
+  const evaluatedAt = new Date().toISOString();
   if (!apiKey) {
-    return { approved: false, reason: "Vision evaluator unavailable", evaluated: false };
+    return {
+      approved: false,
+      reason: "Vision evaluator unavailable",
+      evaluated: false,
+      evaluatorModel,
+      evaluatorVersion: EVAL_VERSION,
+      evaluatedAt,
+    };
   }
   const vp = scene.mlDecision?.visual_plan;
   const expected = vp?.literal_visual || scene.visualPrompt || scene.voiceoverText;
@@ -167,32 +187,52 @@ export async function evaluateGeneratedKeyframe(
       }),
       signal: AbortSignal.timeout(12000),
     });
-    if (!res.ok) return { approved: false, reason: `Vision HTTP ${res.status}`, evaluated: false };
+    if (!res.ok) {
+      return {
+        approved: false,
+        reason: `Vision HTTP ${res.status}`,
+        evaluated: false,
+        evaluatorModel,
+        evaluatorVersion: EVAL_VERSION,
+        evaluatedAt,
+      };
+    }
     const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
     const raw = data.choices?.[0]?.message?.content || "";
     const s = raw.indexOf("{");
     const e = raw.lastIndexOf("}");
     if (s >= 0 && e > s) {
-      const parsed = JSON.parse(raw.slice(s, e + 1)) as Partial<KeyframeEvalDimensions> & { approved?: boolean; reason?: string };
+      const parsed = JSON.parse(raw.slice(s, e + 1)) as Partial<KeyframeEvalDimensions> & { approved?: unknown; reason?: unknown };
+      // Strict fail-closed schema: every dimension must explicitly be boolean true
       const dims: KeyframeEvalDimensions = {
-        subjectMatch: Boolean(parsed.subjectMatch ?? parsed.approved),
-        actionMatch: Boolean(parsed.actionMatch ?? parsed.approved),
-        visualQuality: Boolean(parsed.visualQuality ?? parsed.approved),
-        composition: Boolean(parsed.composition ?? parsed.approved),
-        noTextArtifacts: Boolean(parsed.noTextArtifacts ?? true),
+        subjectMatch: parsed.subjectMatch === true,
+        actionMatch: parsed.actionMatch === true,
+        visualQuality: parsed.visualQuality === true,
+        composition: parsed.composition === true,
+        noTextArtifacts: parsed.noTextArtifacts === true,
       };
       const allPass = dims.subjectMatch && dims.actionMatch && dims.visualQuality && dims.composition && dims.noTextArtifacts;
       return {
-        approved: Boolean(parsed.approved) && allPass,
-        reason: String(parsed.reason || (allPass ? "All 5 Vision dimensions passed" : "Failed one or more Vision quality dimensions")),
+        approved: parsed.approved === true && allPass,
+        reason: String(parsed.reason || (allPass ? "All 5 Vision dimensions passed" : "Failed or missing one or more Vision quality dimensions")),
         evaluated: true,
         dimensions: dims,
+        evaluatorModel,
+        evaluatorVersion: EVAL_VERSION,
+        evaluatedAt,
       };
     }
   } catch {
     // non-fatal
   }
-  return { approved: false, reason: "Vision evaluator timed out or failed", evaluated: false };
+  return {
+    approved: false,
+    reason: "Vision evaluator timed out or failed",
+    evaluated: false,
+    evaluatorModel,
+    evaluatorVersion: EVAL_VERSION,
+    evaluatedAt,
+  };
 }
 
 async function callOpenAIImage(prompt: string): Promise<{ buf: Buffer; model: string } | null> {
@@ -285,12 +325,20 @@ export function shouldAllowAiGeneration(
   return false;
 }
 
-function readApprovedKeyframeCache(cacheKey: string): GeneratedMediaResult | null {
+export function readApprovedKeyframeCache(
+  cacheKey: string,
+  cacheFilePath: string = AI_KEYFRAME_CACHE_FILE
+): GeneratedMediaResult | null {
   try {
-    if (!fs.existsSync(AI_KEYFRAME_CACHE_FILE)) return null;
-    const raw = JSON.parse(fs.readFileSync(AI_KEYFRAME_CACHE_FILE, "utf-8")) as Record<string, GeneratedMediaResult>;
+    if (!fs.existsSync(cacheFilePath)) return null;
+    const raw = JSON.parse(fs.readFileSync(cacheFilePath, "utf-8")) as Record<string, GeneratedMediaResult>;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const hit = raw[cacheKey];
     if (!hit || !hit.evaluatorApproved || !hit.url || !hit.contentHash) return null;
+    if (hit.createdAt) {
+      const ageMs = Date.now() - Date.parse(hit.createdAt);
+      if (!Number.isFinite(ageMs) || ageMs > CACHE_MAX_AGE_MS) return null;
+    }
     const cleanSub = hit.url.split("?")[0].replace(/^\/+(?:api\/media|generated)\//, "");
     const absPath = path.join(process.cwd(), "data", "private_media", cleanSub);
     if (!fs.existsSync(absPath)) return null;
@@ -302,19 +350,72 @@ function readApprovedKeyframeCache(cacheKey: string): GeneratedMediaResult | nul
   }
 }
 
-function writeApprovedKeyframeCache(cacheKey: string, result: GeneratedMediaResult): void {
+export function writeApprovedKeyframeCache(
+  cacheKey: string,
+  result: GeneratedMediaResult,
+  cacheFilePath: string = AI_KEYFRAME_CACHE_FILE
+): void {
   if (!result.evaluatorApproved || !result.contentHash) return;
+  const dir = path.dirname(cacheFilePath);
+  const lockPath = `${cacheFilePath}.lock`;
+  let acquired = false;
   try {
-    const dir = path.dirname(AI_KEYFRAME_CACHE_FILE);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    const raw = fs.existsSync(AI_KEYFRAME_CACHE_FILE)
-      ? (JSON.parse(fs.readFileSync(AI_KEYFRAME_CACHE_FILE, "utf-8")) as Record<string, GeneratedMediaResult>)
-      : {};
-    raw[cacheKey] = result;
-    const bounded = Object.fromEntries(Object.entries(raw).slice(-120));
-    fs.writeFileSync(AI_KEYFRAME_CACHE_FILE, JSON.stringify(bounded, null, 2), "utf-8");
+    for (let attempt = 0; attempt < 40; attempt++) {
+      try {
+        const fd = fs.openSync(lockPath, "wx");
+        fs.closeSync(fd);
+        acquired = true;
+        break;
+      } catch {
+        // Recover stale lock (>5s)
+        try {
+          const st = fs.statSync(lockPath);
+          if (Date.now() - st.mtimeMs > 5000) fs.unlinkSync(lockPath);
+        } catch {
+          // ignore
+        }
+        const waitUntil = Date.now() + 10;
+        while (Date.now() < waitUntil) {
+          // brief spin
+        }
+      }
+    }
+
+    let raw: Record<string, GeneratedMediaResult> = {};
+    if (fs.existsSync(cacheFilePath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(cacheFilePath, "utf-8"));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          raw = parsed as Record<string, GeneratedMediaResult>;
+        }
+      } catch {
+        raw = {};
+      }
+    }
+    const nowMs = Date.now();
+    const freshEntries = Object.entries(raw).filter(([, val]) => {
+      if (!val || !val.evaluatorApproved || !val.contentHash) return false;
+      if (!val.createdAt) return true;
+      const age = nowMs - Date.parse(val.createdAt);
+      return Number.isFinite(age) && age <= CACHE_MAX_AGE_MS;
+    });
+    const nextMap = Object.fromEntries(freshEntries);
+    nextMap[cacheKey] = { ...result, createdAt: result.createdAt || new Date().toISOString() };
+    const bounded = Object.fromEntries(Object.entries(nextMap).slice(-120));
+    const tmpPath = `${cacheFilePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(bounded, null, 2), "utf-8");
+    fs.renameSync(tmpPath, cacheFilePath);
   } catch {
     // non-fatal
+  } finally {
+    if (acquired) {
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {
+        // ignore
+      }
+    }
   }
 }
 
@@ -330,9 +431,13 @@ export async function generateSceneKeyframeWithRouter(
 ): Promise<GeneratedMediaResult | null> {
   const basePrompt = buildStoryboardPrompt(scene, videoTitle, 1);
   const modelHint = getEnvVar("OPENAI_IMAGE_MODEL") || "gpt-image-1";
+  const refIdentity = scene.referenceImageId
+    ? computeVisualAssetIdentity(`/api/media/references/${scene.referenceImageId.replace(/[^a-zA-Z0-9_-]/g, "")}_norm.jpg`)
+    : null;
+  const refCachePart = refIdentity?.assetHash || scene.referenceImageId || "none";
   const cacheKey = crypto
     .createHash("sha256")
-    .update(`${basePrompt}::${modelHint}::${EVAL_VERSION}::${PREP_VERSION}::${scene.referenceImageId || "none"}`)
+    .update(`${basePrompt}::${modelHint}::${EVAL_VERSION}::${PREP_VERSION}::${refCachePart}`)
     .digest("hex");
   const cachedApproved = readApprovedKeyframeCache(cacheKey);
   if (cachedApproved) return cachedApproved;

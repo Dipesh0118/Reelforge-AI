@@ -262,7 +262,23 @@ export interface VideoScene {
     reason: string;
     timestamp: string;
     assetUrl?: string | null;
+    assetHash?: string | null;
+    assetId?: string | null;
     originalRankingStatus?: VisualRankingStatus;
+  };
+  visualEvaluationMeta?: {
+    evaluatedAssetHash?: string | null;
+    evaluatedAssetUrl?: string | null;
+    evaluatorModel?: string;
+    evaluatorVersion?: string;
+    evaluatedAt?: string;
+    dimensions?: {
+      subjectMatch: boolean;
+      actionMatch: boolean;
+      visualQuality: boolean;
+      composition: boolean;
+      noTextArtifacts: boolean;
+    };
   };
   lockedByUser?: boolean;
   assetRecord?: AssetRecord;

@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { promisify } from "util";
 import { NextRequest, NextResponse } from "next/server";
+import { computeVisualAssetIdentity } from "@/lib/asset-store";
 import { requireAuth } from "@/lib/auth";
 import { readEnvBranding } from "@/lib/brand-profile";
 import { callRenderMp4 } from "@/lib/intelligence-client";
@@ -184,9 +185,20 @@ export async function POST(req: NextRequest) {
     const overrideAuditEntries: NonNullable<typeof project.overrideAuditLog> = [];
     const nowIso = new Date().toISOString();
 
-    // Gate 1: Strict scene approval state machine before MP4 export
+    // Gate 1: Strict scene approval state machine before MP4 export (stale overrides cannot pass)
+    const hasValidAssetOverride = (s: (typeof project.scenes)[number]): boolean => {
+      const ov = s.humanApprovedOverride;
+      if (!ov || !ov.reason?.trim() || !ov.approvedBy?.trim() || !ov.timestamp?.trim()) return false;
+      if (!s.generatedImageUrl || !ov.assetUrl || ov.assetUrl !== s.generatedImageUrl) return false;
+      const currentIdentity = computeVisualAssetIdentity(s.generatedImageUrl);
+      if (!currentIdentity.exists || !currentIdentity.assetHash) return false;
+      if (!ov.assetHash || ov.assetHash !== currentIdentity.assetHash) return false;
+      return true;
+    };
     const unapprovedScenes = project.scenes.filter(
-      (s) => s.approvalStatus !== "approved" && !s.humanApprovedOverride
+      (s) =>
+        (s.approvalStatus !== "approved" && !hasValidAssetOverride(s)) ||
+        (Boolean(s.humanApprovedOverride) && !hasValidAssetOverride(s))
     );
     if (unapprovedScenes.length > 0 && !sceneOverrideReason) {
       return NextResponse.json(
@@ -209,24 +221,42 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Gate 1b: Block export if any scene has an active rejected, failed, or un-evaluated visual without valid asset-specific human override
-    const hasValidAssetOverride = (s: (typeof project.scenes)[number]): boolean => {
-      const ov = s.humanApprovedOverride;
-      if (!ov || !ov.reason?.trim()) return false;
-      if (ov.assetUrl && ov.assetUrl !== (s.generatedImageUrl || null)) return false;
-      return true;
-    };
-    const unverifiedVisualScenes = project.scenes.filter(
-      (s) =>
-        (s.visualRankingStatus === "rejected" ||
-          s.visualRankingStatus === "not_evaluated" ||
-          s.visualRankingStatus === "failed") &&
-        !hasValidAssetOverride(s)
-    );
+    // Gate 1b: Block export if any scene has an active rejected, failed, missing/deleted, hash-mismatched, or un-evaluated visual without valid immutable human override
+    const unverifiedVisualScenes = project.scenes.filter((s) => {
+      if (hasValidAssetOverride(s)) return false;
+      if (
+        s.visualRankingStatus === "rejected" ||
+        s.visualRankingStatus === "not_evaluated" ||
+        s.visualRankingStatus === "failed"
+      ) {
+        return true;
+      }
+      const isProceduralOrVideo =
+        s.mlDecision?.op === "GENERATE_VIDEO" || s.mlDecision?.visual_plan?.visual_type === "canvas_diagram";
+      if (!s.generatedImageUrl && !isProceduralOrVideo) {
+        return true;
+      }
+      if (s.generatedImageUrl) {
+        const currentIdentity = computeVisualAssetIdentity(s.generatedImageUrl);
+        const isLocalAsset =
+          s.generatedImageUrl.startsWith("/api/media/") || s.generatedImageUrl.startsWith("/generated/");
+        if (isLocalAsset && !currentIdentity.exists) {
+          return true;
+        }
+        if (
+          s.visualEvaluationMeta?.evaluatedAssetHash &&
+          currentIdentity.assetHash &&
+          s.visualEvaluationMeta.evaluatedAssetHash !== currentIdentity.assetHash
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
     if (unverifiedVisualScenes.length > 0 && !sceneOverrideReason) {
       return NextResponse.json(
         {
-          error: `${unverifiedVisualScenes.length} scene(s) have unverified/rejected visuals (${unverifiedVisualScenes.map((s) => `#${s.index + 1}:${s.visualRankingStatus}`).join(", ")}). Evaluate, replace, or explicitly approve before exporting.`,
+          error: `${unverifiedVisualScenes.length} scene(s) have unverified/rejected/changed visuals (${unverifiedVisualScenes.map((s) => `#${s.index + 1}:${s.visualRankingStatus || "missing"}`).join(", ")}). Evaluate, replace, or explicitly approve before exporting.`,
           blockedByRejectedVisualGate: true,
           rejectedSceneIndices: unverifiedVisualScenes.map((s) => s.index),
         },

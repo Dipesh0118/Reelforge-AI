@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { decodeJsonB64, encodeJsonB64, runSqlExec, runSqlQuery, sqlEscape } from "@/lib/sqlite-db";
@@ -118,4 +119,57 @@ export function readPublicVisualAsBase64(urlOrPath?: string | null): string | un
   } catch {
     return undefined;
   }
+}
+
+export interface VisualAssetIdentity {
+  assetHash: string | null;
+  assetId: string | null;
+  exists: boolean;
+}
+
+/**
+ * Computes immutable SHA-256 identity from the actual bytes of a local media file or data URL.
+ * Returns exists=false when a local media file is missing/deleted or escapes media roots.
+ */
+export function computeVisualAssetIdentity(urlOrPath?: string | null): VisualAssetIdentity {
+  if (!urlOrPath || !urlOrPath.trim()) {
+    return { assetHash: null, assetId: null, exists: false };
+  }
+  const trimmed = urlOrPath.trim();
+  if (trimmed.startsWith("data:image/")) {
+    const rawB64 = trimmed.includes(",") ? trimmed.split(",", 2)[1] : trimmed;
+    const buf = Buffer.from(rawB64, "base64");
+    const hash = crypto.createHash("sha256").update(buf).digest("hex");
+    return { assetHash: hash, assetId: `data:${hash.slice(0, 16)}`, exists: buf.length > 0 };
+  }
+  if (trimmed.startsWith("/api/media/") || trimmed.startsWith("/generated/")) {
+    const cleanSub = trimmed.split("?")[0].replace(/^\/+(?:api\/media|generated)\//, "");
+    const privateRoot = path.resolve(process.cwd(), "data", "private_media");
+    const legacyRoot = path.resolve(process.cwd(), "public", "generated");
+    const privCandidate = path.resolve(privateRoot, cleanSub);
+    const legCandidate = path.resolve(legacyRoot, cleanSub);
+    const absPath =
+      privCandidate.startsWith(privateRoot + path.sep) && fs.existsSync(privCandidate)
+        ? privCandidate
+        : legCandidate.startsWith(legacyRoot + path.sep) && fs.existsSync(legCandidate)
+          ? legCandidate
+          : null;
+    if (!absPath) {
+      return { assetHash: null, assetId: cleanSub, exists: false };
+    }
+    try {
+      const stat = fs.lstatSync(absPath);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        return { assetHash: null, assetId: cleanSub, exists: false };
+      }
+      const buf = fs.readFileSync(absPath);
+      const hash = crypto.createHash("sha256").update(buf).digest("hex");
+      return { assetHash: hash, assetId: cleanSub, exists: true };
+    } catch {
+      return { assetHash: null, assetId: cleanSub, exists: false };
+    }
+  }
+  // External URL: deterministic identity over canonical URL string
+  const hash = crypto.createHash("sha256").update(`external:${trimmed}`).digest("hex");
+  return { assetHash: hash, assetId: trimmed, exists: true };
 }

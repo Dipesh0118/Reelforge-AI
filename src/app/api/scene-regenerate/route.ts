@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readPublicVisualAsBase64 } from "@/lib/asset-store";
+import { computeVisualAssetIdentity, readPublicVisualAsBase64 } from "@/lib/asset-store";
 import { requireAuth } from "@/lib/auth";
 import { evaluateGeneratedKeyframe } from "@/lib/media-generation-router";
 import { computeWordTimings } from "@/lib/rl-engine";
@@ -181,13 +181,22 @@ export async function POST(req: NextRequest) {
         approvalStatus: "awaiting_review",
       };
     } else if (body.mode === "retry_eval") {
-      const b64 = readPublicVisualAsBase64(target.generatedImageUrl);
-      if (!b64) {
+      const evaluatedUrl = target.generatedImageUrl || null;
+      const evaluatedIdentity = computeVisualAssetIdentity(evaluatedUrl);
+      const b64 = readPublicVisualAsBase64(evaluatedUrl);
+      if (!b64 || !evaluatedIdentity.exists) {
         scenes[sIdx] = {
           ...target,
           visualRankingStatus: "not_evaluated",
           approvalStatus: "awaiting_review",
           humanApprovedOverride: undefined,
+          visualEvaluationMeta: {
+            evaluatedAssetHash: evaluatedIdentity.assetHash,
+            evaluatedAssetUrl: evaluatedUrl,
+            evaluatorModel: "gpt-4o-mini",
+            evaluatorVersion: "vision_multidim_v3",
+            evaluatedAt: new Date().toISOString(),
+          },
         };
       } else {
         const rawB64 = b64.includes(",") ? b64.split(",", 2)[1] : b64;
@@ -198,27 +207,120 @@ export async function POST(req: NextRequest) {
           visualRankingStatus: nextRank,
           approvalStatus: nextRank === "ml_approved" ? "approved" : "awaiting_review",
           humanApprovedOverride: undefined,
+          visualEvaluationMeta: {
+            evaluatedAssetHash: evaluatedIdentity.assetHash,
+            evaluatedAssetUrl: evaluatedUrl,
+            evaluatorModel: evalRes.evaluatorModel,
+            evaluatorVersion: evalRes.evaluatorVersion,
+            evaluatedAt: evalRes.evaluatedAt,
+            dimensions: evalRes.dimensions,
+          },
           mlDecision: target.mlDecision
             ? { ...target.mlDecision, reason: `Re-evaluation: ${evalRes.reason}` }
             : target.mlDecision,
         };
       }
+      const evaluatedScenePatch = scenes[sIdx];
+      const updatedProject = await updateProjectAtomic(
+        projectId,
+        (latest) => {
+          const latestIdx = latest.scenes.findIndex((s) => s.id === sceneId);
+          if (latestIdx === -1) {
+            throw new ConcurrencyConflictError("Scene was deleted while evaluation was running.");
+          }
+          const latestScene = latest.scenes[latestIdx];
+          const latestIdentity = computeVisualAssetIdentity(latestScene.generatedImageUrl);
+          if (
+            (latestScene.generatedImageUrl || null) !== evaluatedUrl ||
+            latestIdentity.assetHash !== evaluatedIdentity.assetHash
+          ) {
+            throw new ConcurrencyConflictError(
+              "Scene visual changed while evaluation was running; stale evaluation discarded."
+            );
+          }
+          const nextScenes = [...latest.scenes];
+          nextScenes[latestIdx] = {
+            ...latestScene,
+            visualRankingStatus: evaluatedScenePatch.visualRankingStatus,
+            approvalStatus: evaluatedScenePatch.approvalStatus,
+            humanApprovedOverride: undefined,
+            visualEvaluationMeta: evaluatedScenePatch.visualEvaluationMeta,
+            mlDecision: evaluatedScenePatch.mlDecision,
+          };
+          const next = { ...latest, scenes: nextScenes };
+          next.canonicalTimeline = buildCanonicalTimeline(next);
+          return next;
+        },
+        {
+          ownerClientId: clientId,
+          expectedRevision: body.expectedRevision ?? baseRevision,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+          snapshotLabel: "Before retry_eval",
+        }
+      );
+      return NextResponse.json({
+        project: updatedProject,
+        mode: "retry_eval",
+        sceneId,
+      });
     } else if (body.mode === "manual_override") {
       const reason = (body.overrideReason || "").trim();
       if (reason.length < 4) {
         return NextResponse.json({ error: "overrideReason (min 4 chars) is required for manual approval." }, { status: 400 });
       }
-      scenes[sIdx] = {
-        ...target,
-        approvalStatus: "approved",
-        humanApprovedOverride: {
-          approvedBy: clientId || "creator",
-          reason,
-          timestamp: new Date().toISOString(),
-          assetUrl: target.generatedImageUrl || null,
-          originalRankingStatus: target.visualRankingStatus,
-        },
+      const assetIdentity = computeVisualAssetIdentity(target.generatedImageUrl);
+      if (!target.generatedImageUrl || !assetIdentity.exists || !assetIdentity.assetHash) {
+        return NextResponse.json(
+          { error: "Cannot manually approve a missing or unreadable visual asset." },
+          { status: 400 }
+        );
+      }
+      const overrideRecord = {
+        approvedBy: clientId || "creator",
+        reason,
+        timestamp: new Date().toISOString(),
+        assetUrl: target.generatedImageUrl,
+        assetHash: assetIdentity.assetHash,
+        assetId: assetIdentity.assetId,
+        originalRankingStatus: target.visualRankingStatus,
       };
+      const updatedProject = await updateProjectAtomic(
+        projectId,
+        (latest) => {
+          const latestIdx = latest.scenes.findIndex((s) => s.id === sceneId);
+          if (latestIdx === -1) {
+            throw new ConcurrencyConflictError("Scene was deleted before manual override could be saved.");
+          }
+          const latestScene = latest.scenes[latestIdx];
+          const latestIdentity = computeVisualAssetIdentity(latestScene.generatedImageUrl);
+          if (
+            latestScene.generatedImageUrl !== overrideRecord.assetUrl ||
+            latestIdentity.assetHash !== overrideRecord.assetHash
+          ) {
+            throw new ConcurrencyConflictError("Scene asset changed before manual override could be saved.");
+          }
+          const nextScenes = [...latest.scenes];
+          nextScenes[latestIdx] = {
+            ...latestScene,
+            approvalStatus: "approved",
+            humanApprovedOverride: overrideRecord,
+          };
+          const next = { ...latest, scenes: nextScenes };
+          next.canonicalTimeline = buildCanonicalTimeline(next);
+          return next;
+        },
+        {
+          ownerClientId: clientId,
+          expectedRevision: body.expectedRevision ?? baseRevision,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+          snapshotLabel: "Before manual_override",
+        }
+      );
+      return NextResponse.json({
+        project: updatedProject,
+        mode: "manual_override",
+        sceneId,
+      });
     } else if (body.mode === "visual") {
       const refreshed = await regenerateSingleSceneVisual(target, project.title);
       scenes[sIdx] = {
@@ -346,15 +448,29 @@ export async function POST(req: NextRequest) {
           editedScene = {
             ...refreshed.scene,
             regenerationCount: (target.regenerationCount || 0) + 1,
+            humanApprovedOverride: undefined,
+            visualEvaluationMeta: undefined,
+            approvalStatus: refreshed.scene.visualRankingStatus === "ml_approved" ? "approved" : "awaiting_review",
           };
         }
         scenes[sIdx] = editedScene;
       }
 
-      const recomputed = recomputeTimelineCursors(scenes);
+      const editedSingleScene = scenes[sIdx];
       const updatedProject = await updateProjectAtomic(
         projectId,
         (latest) => {
+          let merged = [...latest.scenes];
+          if (body.mode === "reorder") {
+            merged = scenes;
+          } else {
+            const latestIdx = merged.findIndex((s) => s.id === sceneId);
+            if (latestIdx === -1) {
+              throw new ConcurrencyConflictError("Scene was deleted concurrently.");
+            }
+            merged[latestIdx] = editedSingleScene;
+          }
+          const recomputed = recomputeTimelineCursors(merged);
           const next = {
             ...latest,
             scenes: recomputed.scenes,
