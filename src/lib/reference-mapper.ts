@@ -126,7 +126,7 @@ export async function validateReferenceForScene(
       body: JSON.stringify({
         model: "gpt-4o-mini",
         temperature: 0.1,
-        max_tokens: 140,
+        max_tokens: 260,
         messages: [
           {
             role: "user",
@@ -134,10 +134,17 @@ export async function validateReferenceForScene(
               {
                 type: "text",
                 text:
-                  `Check if this user reference image is relevant and usable for this video scene.\n` +
+                  `Evaluate if this user reference image is genuinely relevant and visually suitable for this 9:16 video scene.\n` +
                   `Narration: "${scene.voiceoverText}"\n` +
                   `Visual intent: "${scene.visualPrompt}"\n` +
-                  `Reply ONLY JSON: {"relevant": true|false, "reason": "short explanation"}`,
+                  `Assess:\n` +
+                  `1. subjectMatch: does the main subject match the scene?\n` +
+                  `2. actionMatch: does the depicted action/state fit the beat?\n` +
+                  `3. environmentMatch: does the setting/environment fit?\n` +
+                  `4. narrativeMeaningMatch: does it communicate the narration's idea?\n` +
+                  `5. compositionQuality: is it clean, sharp, and free of distracting text/watermarks/bad crop for 9:16?\n` +
+                  `6. contradictions: list any factual, visual, or thematic contradictions (empty array if none).\n` +
+                  `Reply ONLY JSON: {"relevant": true|false, "subjectMatch": true|false, "actionMatch": true|false, "environmentMatch": true|false, "narrativeMeaningMatch": true|false, "compositionQuality": true|false, "contradictions": [], "overallScore": 0-100, "reason": "short explanation"}`,
               },
               { type: "image_url", image_url: { url: imgDataUrl, detail: "low" } },
             ],
@@ -154,11 +161,33 @@ export async function validateReferenceForScene(
     const s = raw.indexOf("{");
     const e = raw.lastIndexOf("}");
     if (s >= 0 && e > s) {
-      const parsed = JSON.parse(raw.slice(s, e + 1)) as { relevant?: boolean; reason?: string };
+      const parsed = JSON.parse(raw.slice(s, e + 1)) as {
+        relevant?: boolean;
+        subjectMatch?: boolean;
+        actionMatch?: boolean;
+        environmentMatch?: boolean;
+        narrativeMeaningMatch?: boolean;
+        compositionQuality?: boolean;
+        contradictions?: unknown[];
+        overallScore?: number;
+        reason?: string;
+      };
+      const contradictions = Array.isArray(parsed.contradictions)
+        ? parsed.contradictions.map((c) => String(c).trim()).filter(Boolean)
+        : [];
+      const score = typeof parsed.overallScore === "number" ? parsed.overallScore : parsed.relevant ? 75 : 30;
+      const approved =
+        Boolean(parsed.relevant) &&
+        parsed.subjectMatch !== false &&
+        parsed.narrativeMeaningMatch !== false &&
+        parsed.compositionQuality !== false &&
+        contradictions.length === 0 &&
+        score >= 62;
+      const contradictionNote = contradictions.length > 0 ? ` Contradictions: ${contradictions.join("; ")}` : "";
       return {
-        approved: Boolean(parsed.relevant),
+        approved,
         evaluated: true,
-        reason: String(parsed.reason || (parsed.relevant ? "Relevant to scene" : "Reference does not match scene requirements")),
+        reason: `${String(parsed.reason || (approved ? "Relevant to scene" : "Reference does not match scene requirements"))}${contradictionNote}`,
       };
     }
   } catch {

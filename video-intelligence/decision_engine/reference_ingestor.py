@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,28 @@ from urllib.parse import urlparse
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from decision_engine.asset_inspector import resolve_asset_to_local_temp
+
+
+def _laplacian_sharpness(im: Image.Image) -> float:
+    """Compute Laplacian variance as a sharpness metric on grayscale pixels."""
+    import numpy as np
+
+    gray = np.asarray(im.convert("L"), dtype=np.float32)
+    try:
+        import cv2
+
+        return float(cv2.Laplacian(gray, cv2.CV_32F).var())
+    except Exception:
+        if gray.shape[0] < 3 or gray.shape[1] < 3:
+            return 0.0
+        lap = (
+            gray[:-2, 1:-1]
+            + gray[2:, 1:-1]
+            + gray[1:-1, :-2]
+            + gray[1:-1, 2:]
+            - 4.0 * gray[1:-1, 1:-1]
+        )
+        return float(np.var(lap))
 
 
 def _normalize_to_9_16(im: Image.Image, target_w: int = 1080, target_h: int = 1920) -> tuple[Image.Image, str]:
@@ -109,10 +132,13 @@ def ingest_reference_visual(
             im_rgb = im_oriented.convert("RGB")
             orig_w, orig_h = im_rgb.size
 
-        if orig_w < 240 or orig_h < 240:
+        fix_enabled = os.environ.get("FIX_UPLOADED_IMG", "false").strip().lower() == "true"
+        repaired = False
+        aspect = orig_w / float(max(1, orig_h))
+        if aspect < 0.15 or aspect > 6.0:
             return {
                 "processingStatus": "REJECTED",
-                "failureReason": f"Image resolution {orig_w}x{orig_h} is below minimum 240x240.",
+                "failureReason": f"Image aspect ratio {orig_w}x{orig_h} is too extreme for 9:16 normalization.",
                 "contentHash": content_hash,
                 "originalDimensions": {"width": orig_w, "height": orig_h},
                 "validationResult": {
@@ -125,11 +151,64 @@ def ingest_reference_visual(
                 },
             }
 
+        if orig_w < 240 or orig_h < 240:
+            if fix_enabled and orig_w >= 64 and orig_h >= 64:
+                scale = max(480.0 / min(orig_w, orig_h), 240.0 / orig_w, 240.0 / orig_h)
+                new_w = max(240, int(round(orig_w * scale)))
+                new_h = max(240, int(round(orig_h * scale)))
+                im_rgb = im_rgb.resize((new_w, new_h), Image.Resampling.LANCZOS)
+                im_rgb = ImageOps.autocontrast(im_rgb, cutoff=1)
+                im_rgb = im_rgb.filter(ImageFilter.UnsharpMask(radius=1.2, percent=120, threshold=3))
+                repaired = True
+            else:
+                reason = (
+                    f"Image resolution {orig_w}x{orig_h} is below minimum 64x64 repair threshold."
+                    if fix_enabled
+                    else f"Image resolution {orig_w}x{orig_h} is below minimum 240x240."
+                )
+                return {
+                    "processingStatus": "REJECTED",
+                    "failureReason": reason,
+                    "contentHash": content_hash,
+                    "originalDimensions": {"width": orig_w, "height": orig_h},
+                    "validationResult": {
+                        "accessible": True,
+                        "validFormat": True,
+                        "validDimensions": False,
+                        "normalized": False,
+                        "relevant": False,
+                        "evaluationApproved": False,
+                    },
+                }
+        elif fix_enabled and _laplacian_sharpness(im_rgb) < 18.0:
+            im_rgb = ImageOps.autocontrast(im_rgb, cutoff=1)
+            im_rgb = im_rgb.filter(ImageFilter.UnsharpMask(radius=1.5, percent=140, threshold=2))
+            repaired = True
+
         orig_path = refs_dir / f"{safe_id}_orig.jpg"
         norm_path = refs_dir / f"{safe_id}_norm.jpg"
-        im_rgb.save(orig_path, format="JPEG", quality=92)
 
         norm_im, norm_method = _normalize_to_9_16(im_rgb, 1080, 1920)
+        sharpness = _laplacian_sharpness(norm_im)
+        if norm_im.size != (1080, 1920) or sharpness < 18.0:
+            return {
+                "processingStatus": "REJECTED",
+                "failureReason": (
+                    f"Normalized image failed quality check (size={norm_im.size}, sharpness={sharpness:.1f} < 18.0)."
+                ),
+                "contentHash": content_hash,
+                "originalDimensions": {"width": orig_w, "height": orig_h},
+                "validationResult": {
+                    "accessible": True,
+                    "validFormat": True,
+                    "validDimensions": True,
+                    "normalized": False,
+                    "relevant": False,
+                    "evaluationApproved": False,
+                },
+            }
+
+        im_rgb.save(orig_path, format="JPEG", quality=92)
         norm_im.save(norm_path, format="JPEG", quality=92)
 
         return {
@@ -137,7 +216,9 @@ def ingest_reference_visual(
             "contentHash": content_hash,
             "originalAssetUrl": f"/api/media/references/{safe_id}_orig.jpg",
             "normalizedAssetUrl": f"/api/media/references/{safe_id}_norm.jpg",
-            "normalizationMethod": norm_method,
+            "normalizationMethod": f"{norm_method}_repaired" if repaired else norm_method,
+            "repaired": repaired,
+            "sharpnessScore": round(sharpness, 2),
             "originalDimensions": {"width": orig_w, "height": orig_h},
             "normalizedDimensions": {"width": 1080, "height": 1920},
             "validationResult": {

@@ -579,8 +579,7 @@ export async function executeOrchestratedGeneration(
           generatedImageUrl: refAssetUrl,
           visualRankingStatus: "ml_approved",
         };
-        refObj.processingStatus = "USED";
-        refObj.finalSceneIds = Array.from(new Set([...(refObj.finalSceneIds || []), scenes[idx].id]));
+        refObj.processingStatus = "APPROVED";
         refObj.validationResult = {
           accessible: true,
           validFormat: true,
@@ -593,7 +592,7 @@ export async function executeOrchestratedGeneration(
           stage: "GENERATING",
           sceneId: scenes[idx].id,
           operation: "REUSE_REFERENCE",
-          message: `Reference '${refObj.name}' passed validation and is mapped to Scene #${idx + 1}.`,
+          message: `Reference '${refObj.name}' passed validation (APPROVED) for Scene #${idx + 1}.`,
         });
       } else {
         scenes[idx] = { ...scenes[idx], referenceImageId: null };
@@ -627,6 +626,37 @@ export async function executeOrchestratedGeneration(
     generatedImageUrl: visualRes.scenes[idx]?.generatedImageUrl || s.generatedImageUrl,
     sceneImages: visualRes.scenes[idx]?.sceneImages || s.sceneImages,
   }));
+
+  // Post-TTS re-resolution for TIMESTAMP/BOTH references using actual synthesized audio timings
+  if (referenceImages.length > 0) {
+    const postTtsResolved = resolveReferenceMappings(referenceImages, mergedScenes);
+    for (let idx = 0; idx < mergedScenes.length; idx++) {
+      const sc = mergedScenes[idx];
+      if (!sc.referenceImageId) continue;
+      const refObj = referenceImages.find((r) => r.id === sc.referenceImageId);
+      const mode = refObj?.mapping?.mode;
+      if (refObj && (mode === "TIMESTAMP" || mode === "BOTH")) {
+        const stillMatches = postTtsResolved.sceneToRefId.get(sc.index) === refObj.id;
+        if (!stillMatches) {
+          pushExecLog({
+            stage: "GENERATING",
+            sceneId: sc.id,
+            message: `Post-TTS timing shift (${sc.startSec.toFixed(1)}s-${sc.endSec.toFixed(1)}s) invalidated ${mode} reference '${refObj.name}' for Scene #${idx + 1}; fetching standard visual.`,
+          });
+          const fallbackFetch = await attachWebVisualsToScenesWithAudit(
+            [{ ...sc, referenceImageId: null, generatedImageUrl: null, sceneImages: [] }],
+            true,
+            planTitle,
+            true
+          );
+          mergedScenes[idx] = { ...fallbackFetch.scenes[0], referenceImageId: null };
+          if (fallbackFetch.imageSources[sc.id]) {
+            imageSources[sc.id] = fallbackFetch.imageSources[sc.id];
+          }
+        }
+      }
+    }
+  }
 
   // Stage 3: EVALUATING & REGENERATING Loop (when ML Engine is reachable)
   let anyAwaitingReview = false;
@@ -835,6 +865,7 @@ export async function executeOrchestratedGeneration(
               .slice(0, 90);
             const sceneForRegen: VideoScene = {
               ...sc,
+              referenceImageId: null,
               searchKeywords: repairedKeywords || sc.searchKeywords,
               visualPrompt: `${sc.visualPrompt} | Repair directives (${finalDecision.reason}): ${repairHints.join("; ")}`.slice(0, 340),
               generatedImageUrl: null,
@@ -898,6 +929,37 @@ export async function executeOrchestratedGeneration(
       });
     }
     mergedScenes = evaluatedScenes;
+  }
+
+  // Finalize ReferenceImage statuses: USED only when actually present in final mergedScenes; otherwise IGNORED
+  if (referenceImages.length > 0) {
+    for (const ref of referenceImages) {
+      ref.finalSceneIds = [];
+    }
+    for (let idx = 0; idx < mergedScenes.length; idx++) {
+      const sc = mergedScenes[idx];
+      if (!sc.referenceImageId) continue;
+      const refObj = referenceImages.find((r) => r.id === sc.referenceImageId);
+      const refAssetUrl = refObj ? refObj.normalizedAssetUrl || refObj.dataUrl : null;
+      const isInvalidStatus =
+        !refObj ||
+        ["NOT_READABLE", "REJECTED", "FAILED", "IGNORED"].includes(refObj.processingStatus || "");
+      if (isInvalidStatus || !refAssetUrl || sc.generatedImageUrl !== refAssetUrl) {
+        mergedScenes[idx] = { ...sc, referenceImageId: null };
+        continue;
+      }
+      refObj.finalSceneIds = Array.from(new Set([...(refObj.finalSceneIds || []), sc.id]));
+      refObj.processingStatus = "USED";
+    }
+    for (const ref of referenceImages) {
+      if (ref.processingStatus === "APPROVED" && (!ref.finalSceneIds || ref.finalSceneIds.length === 0)) {
+        ref.processingStatus = "IGNORED";
+        if (!ref.failureReason) {
+          ref.failureReason =
+            "Reference was approved but not used in the final timeline (timing shift or replaced during evaluation).";
+        }
+      }
+    }
   }
 
   const totalUsed = promptTokens + outputTokens;
