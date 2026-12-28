@@ -1,3 +1,4 @@
+import { logApiExchange } from "@/lib/api-logger";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import { readPublicVisualAsBase64 } from "@/lib/asset-store";
 import type { ReferenceImage, VideoScene } from "@/types/studio";
@@ -181,7 +182,9 @@ export async function validateReferenceForScene(
   if (apiKey) {
     try {
       const imgDataUrl = b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}`;
-      const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/chat/completions`, {
+      const t0 = Date.now();
+      const oaiUrl = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
+      const res = await fetch(oaiUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -203,11 +206,32 @@ export async function validateReferenceForScene(
         }),
         signal: AbortSignal.timeout(10000),
       });
+      const elapsedMs = Date.now() - t0;
       if (res.ok) {
         const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-        const parsed = parseEvalJson(data.choices?.[0]?.message?.content || "");
+        const raw = data.choices?.[0]?.message?.content || "";
+        logApiExchange({
+          provider: "openai_vision",
+          method: "POST",
+          url: oaiUrl,
+          statusCode: res.status,
+          elapsedMs,
+          reqSummary: `scene=${scene.id} ref=${ref.id}`,
+          resSummary: raw,
+        });
+        const parsed = parseEvalJson(raw);
         if (parsed) return parsed;
       } else {
+        const errTxt = await res.text().catch(() => "");
+        logApiExchange({
+          provider: "openai_vision",
+          method: "POST",
+          url: oaiUrl,
+          statusCode: res.status,
+          elapsedMs,
+          reqSummary: `scene=${scene.id} ref=${ref.id}`,
+          resSummary: errTxt || `HTTP ${res.status}`,
+        });
         lastReason = `Evaluator HTTP ${res.status}`;
       }
     } catch {
@@ -220,7 +244,9 @@ export async function validateReferenceForScene(
   const geminiBase = getEnvUrl("GEMINI_API_BASE_URL") || "https://generativelanguage.googleapis.com/v1beta/models";
   for (const gKey of geminiKeys) {
     try {
-      const gRes = await fetch(`${geminiBase.replace(/\/+$/, "")}/gemini-flash-latest:generateContent`, {
+      const t0 = Date.now();
+      const gUrl = `${geminiBase.replace(/\/+$/, "")}/gemini-flash-latest:generateContent`;
+      const gRes = await fetch(gUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -239,14 +265,34 @@ export async function validateReferenceForScene(
         }),
         signal: AbortSignal.timeout(12000),
       });
+      const elapsedMs = Date.now() - t0;
       if (gRes.ok) {
         const gData = (await gRes.json()) as {
           candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
         };
         const rawText = gData.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        logApiExchange({
+          provider: "gemini_vision",
+          method: "POST",
+          url: gUrl,
+          statusCode: gRes.status,
+          elapsedMs,
+          reqSummary: `scene=${scene.id} ref=${ref.id}`,
+          resSummary: rawText,
+        });
         const parsed = parseEvalJson(rawText);
         if (parsed) return parsed;
       } else {
+        const errTxt = await gRes.text().catch(() => "");
+        logApiExchange({
+          provider: "gemini_vision",
+          method: "POST",
+          url: gUrl,
+          statusCode: gRes.status,
+          elapsedMs,
+          reqSummary: `scene=${scene.id} ref=${ref.id}`,
+          resSummary: errTxt || `HTTP ${gRes.status}`,
+        });
         lastReason = `Gemini Vision HTTP ${gRes.status}`;
       }
     } catch {

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { loggedFetch } from "@/lib/api-logger";
 import { computeVisualAssetIdentity } from "@/lib/asset-store";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import type { AssetRightsRecord, VideoScene } from "@/types/studio";
@@ -156,7 +157,7 @@ export async function evaluateGeneratedKeyframe(
   const expected = vp?.literal_visual || scene.visualPrompt || scene.voiceoverText;
   const b64 = buf.toString("base64");
   try {
-    const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/chat/completions`, {
+    const res = await loggedFetch("openai_vision", `${baseUrl.replace(/\/+$/, "")}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -242,7 +243,7 @@ async function callOpenAIImage(prompt: string): Promise<{ buf: Buffer; model: st
   if (!apiKey) return null;
 
   try {
-    const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/images/generations`, {
+    const res = await loggedFetch("openai_image", `${baseUrl.replace(/\/+$/, "")}/images/generations`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -286,7 +287,7 @@ async function callGoogleImagen(prompt: string): Promise<{ buf: Buffer; model: s
 
   try {
     const endpoint = `${baseUrl.replace(/\/+$/, "")}/imagen-3.0-generate-002:predict`;
-    const res = await fetch(endpoint, {
+    const res = await loggedFetch("google_imagen", endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

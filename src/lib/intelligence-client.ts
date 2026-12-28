@@ -1,3 +1,4 @@
+import { loggedFetch } from "@/lib/api-logger";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import { registerJobAbortController } from "@/lib/job-manager";
 import { OPERATION_TYPES, type EvaluateAssetResponse, type OperationType, type ScriptAnalysisResult } from "@/types/intelligence";
@@ -48,7 +49,7 @@ async function fetchWithRetry(
       ? AbortSignal.any([ctrl.signal, timeoutSig, externalSignal])
       : AbortSignal.any([ctrl.signal, timeoutSig]);
     try {
-      const res = await fetch(url, {
+      const res = await loggedFetch("ml_engine", url, {
         ...init,
         signal: combinedSig,
       });

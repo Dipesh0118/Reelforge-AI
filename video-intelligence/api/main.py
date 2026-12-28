@@ -8,11 +8,12 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, Body, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, Header, HTTPException, Query, Request
 
 from api.schemas import (
     AnalyzeImageRequest,
@@ -31,6 +32,7 @@ from datasets.schema import VDPDRecord
 from decision_engine.final_qa import inspect_final_mp4
 from decision_engine.orchestrator import VideoIntelligenceEngine
 from decision_engine.parity_inspector import inspect_preview_export_visual_parity
+from decision_engine.research_providers import log_api_exchange
 from decision_engine.resource_guard import get_resource_telemetry
 from evaluation.benchmark_suite import ensure_fixed_100_benchmark
 from feedback.retention_store import RetentionStore
@@ -68,6 +70,24 @@ app = FastAPI(
     version="1.0.0",
     description="Standalone modular ML intelligence engine for script analysis, visual ranking, quality gates, and VDPD human feedback learning.",
 )
+
+
+@app.middleware("http")
+async def unified_api_logging_middleware(request: Request, call_next: Any) -> Any:
+    """Log every internal FastAPI request/response via the common secret-redacted logger."""
+    t0 = time.monotonic()
+    resp = await call_next(request)
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    log_api_exchange(
+        provider="fastapi",
+        method=request.method,
+        url=str(request.url),
+        status_code=resp.status_code,
+        elapsed_ms=elapsed_ms,
+        req_summary=request.url.query or "-",
+        res_summary=f"status={resp.status_code}",
+    )
+    return resp
 
 engine = VideoIntelligenceEngine(BASE_DIR)
 vdpd_store = VDPDStore(BASE_DIR)

@@ -28,6 +28,78 @@ _ENV_LOCK = threading.Lock()
 _CLIENT_LOCK = threading.Lock()
 _SHARED_CLIENT: httpx.Client | None = None
 
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+_SECRET_QUERY_KEYS = {"key", "api_key", "apikey", "token", "access_token", "x-goog-api-key", "authorization", "mailto"}
+_SECRET_VALUE_RE = re.compile(
+    r"(sk-proj-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{12,}|hf_[A-Za-z0-9]{12,}|AQ\.Ab8RN[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9._-]+)"
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Mask API keys, tokens, and auth headers so logs never leak credentials."""
+    if not text:
+        return ""
+    masked = _SECRET_VALUE_RE.sub("[REDACTED]", text)
+    masked = re.sub(
+        r"((?:key|api_key|apikey|token|access_token)=)([^&\s]+)",
+        r"\1[REDACTED]",
+        masked,
+        flags=re.IGNORECASE,
+    )
+    return masked
+
+
+def _summarize_params(params: dict[str, Any] | None) -> str:
+    if not params:
+        return "-"
+    parts = []
+    for k, v in params.items():
+        val = "[REDACTED]" if str(k).lower() in _SECRET_QUERY_KEYS else redact_secrets(str(v))
+        parts.append(f"{k}={val[:60]}")
+    return ", ".join(parts)[:160]
+
+
+def _summarize_response_body(resp: httpx.Response | None) -> str:
+    if resp is None:
+        return "no_response"
+    try:
+        raw = resp.text.strip()
+    except Exception:
+        return f"bytes={len(resp.content)}"
+    if not raw:
+        return "empty"
+    return redact_secrets(re.sub(r"\s+", " ", raw))[:220]
+
+
+def log_api_exchange(
+    *,
+    provider: str,
+    method: str,
+    url: str,
+    status_code: int | None,
+    elapsed_ms: int,
+    params: dict[str, Any] | None = None,
+    req_summary: str | None = None,
+    res_summary: str | None = None,
+) -> None:
+    """Common human-readable, secret-redacted API request/response logger."""
+    safe_url = redact_secrets(url.split("?")[0])
+    req_txt = redact_secrets(req_summary) if req_summary else _summarize_params(params)
+    res_txt = redact_secrets(res_summary or "-")
+    status_lbl = str(status_code) if status_code is not None else "ERR"
+    logger.info(
+        "[API] %s | %s %s -> %s (%dms) | req: %s | res: %s",
+        provider.upper(),
+        method.upper(),
+        safe_url,
+        status_lbl,
+        elapsed_ms,
+        req_txt,
+        res_txt,
+    )
+
+
 _CACHE_LOCK = threading.Lock()
 _SEARCH_CACHE: dict[str, tuple[float, Any]] = {}
 _ARTICLE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -35,17 +107,53 @@ _IN_FLIGHT_LOCK = threading.Lock()
 _IN_FLIGHT_EVENTS: dict[str, threading.Event] = {}
 
 _PROVIDER_SEMAPHORES: dict[str, threading.Semaphore] = {
-    "wikipedia": threading.Semaphore(2),
-    "nasa": threading.Semaphore(2),
-    "noaa": threading.Semaphore(2),
-    "pubmed": threading.Semaphore(2),
+    "wikipedia": threading.Semaphore(1),
+    "nasa": threading.Semaphore(1),
+    "noaa": threading.Semaphore(1),
+    "pubmed": threading.Semaphore(1),
     "crossref": threading.Semaphore(1),
-    "gemini": threading.Semaphore(2),
+    "gemini": threading.Semaphore(1),
+}
+_PROVIDER_RATE_LOCKS: dict[str, threading.Lock] = {k: threading.Lock() for k in _PROVIDER_SEMAPHORES}
+_PROVIDER_LAST_CALL: dict[str, float] = {}
+_PROVIDER_COOLDOWN_UNTIL: dict[str, float] = {}
+_PROVIDER_MIN_INTERVAL_SEC: dict[str, float] = {
+    "wikipedia": 0.25,
+    "nasa": 0.35,
+    "noaa": 0.35,
+    "pubmed": 0.40,
+    "crossref": 1.05,
+    "gemini": 0.50,
 }
 
-_CROSSREF_RATE_LOCK = threading.Lock()
-_CROSSREF_LAST_CALL_TS = 0.0
-_CROSSREF_COOLDOWN_UNTIL = 0.0
+
+def _acquire_provider_slot(provider: str, min_interval_override: float | None = None) -> bool:
+    """Enforce per-provider rate-limit and 429 cooldown across all concurrent workers."""
+    lock = _PROVIDER_RATE_LOCKS.setdefault(provider, threading.Lock())
+    min_interval = (
+        min_interval_override
+        if min_interval_override is not None
+        else _PROVIDER_MIN_INTERVAL_SEC.get(provider, 0.35)
+    )
+    with lock:
+        now = time.monotonic()
+        if now < _PROVIDER_COOLDOWN_UNTIL.get(provider, 0.0):
+            return False
+        last = _PROVIDER_LAST_CALL.get(provider, 0.0)
+        wait_sec = (last + min_interval) - now
+        if wait_sec > 0:
+            time.sleep(wait_sec)
+        _PROVIDER_LAST_CALL[provider] = time.monotonic()
+        return True
+
+
+def _trip_provider_cooldown(provider: str, seconds: float = 30.0) -> None:
+    lock = _PROVIDER_RATE_LOCKS.setdefault(provider, threading.Lock())
+    with lock:
+        _PROVIDER_COOLDOWN_UNTIL[provider] = max(
+            _PROVIDER_COOLDOWN_UNTIL.get(provider, 0.0),
+            time.monotonic() + seconds,
+        )
 
 DEFAULT_CACHE_TTL_SEC = 86400.0  # 24h
 
@@ -170,13 +278,26 @@ def request_with_backoff(
     if not url:
         return None, {"error": f"{provider}_url_not_configured", "attempts": 0, "status_code": None}
 
-    sem = _PROVIDER_SEMAPHORES.get(provider) or threading.Semaphore(2)
+    sem = _PROVIDER_SEMAPHORES.setdefault(provider, threading.Semaphore(1))
     http_client = client or _get_shared_client()
     req_headers = {"User-Agent": get_research_user_agent(), **(headers or {})}
     last_err = ""
     last_status: int | None = None
 
     for attempt in range(max_retries + 1):
+        min_interval = 0.35 if (provider == "crossref" and os.environ.get("CROSSREF_MAILTO", "").strip()) else None
+        if not _acquire_provider_slot(provider, min_interval_override=min_interval):
+            log_api_exchange(
+                provider=provider,
+                method=method,
+                url=url,
+                status_code=429,
+                elapsed_ms=0,
+                params=params,
+                res_summary="skipped (provider cooldown active)",
+            )
+            return None, {"attempts": attempt, "status_code": 429, "error": f"{provider}_cooldown_active"}
+        t0 = time.monotonic()
         with sem:
             try:
                 resp = http_client.request(
@@ -186,7 +307,18 @@ def request_with_backoff(
                     headers=req_headers,
                     json=json_body,
                 )
+                elapsed_ms = int((time.monotonic() - t0) * 1000)
                 last_status = resp.status_code
+                log_api_exchange(
+                    provider=provider,
+                    method=method,
+                    url=url,
+                    status_code=resp.status_code,
+                    elapsed_ms=elapsed_ms,
+                    params=params,
+                    req_summary=redact_secrets(json.dumps(json_body)[:140]) if json_body else None,
+                    res_summary=_summarize_response_body(resp),
+                )
                 if resp.status_code < 400:
                     return resp, {"attempts": attempt + 1, "status_code": resp.status_code, "error": None}
 
@@ -198,21 +330,33 @@ def request_with_backoff(
                     else:
                         delay = min(12.0, base_delay * (2 ** attempt) + random.uniform(0.05, 0.35))
                     logger.warning(
-                        "provider=%s status=%s attempt=%d/%d retrying_in=%.2fs",
-                        provider, resp.status_code, attempt + 1, max_retries + 1, delay,
+                        "[API] %s retry %d/%d after status=%s in %.2fs",
+                        provider.upper(), attempt + 1, max_retries + 1, resp.status_code, delay,
                     )
                     time.sleep(delay)
                     continue
 
+                if resp.status_code == 429:
+                    _trip_provider_cooldown(provider, 30.0)
                 last_err = f"http_{resp.status_code}"
                 return resp, {"attempts": attempt + 1, "status_code": resp.status_code, "error": last_err}
             except (httpx.TimeoutException, httpx.HTTPError, Exception) as exc:
-                last_err = str(exc) or exc.__class__.__name__
+                elapsed_ms = int((time.monotonic() - t0) * 1000)
+                last_err = redact_secrets(str(exc) or exc.__class__.__name__)
+                log_api_exchange(
+                    provider=provider,
+                    method=method,
+                    url=url,
+                    status_code=last_status,
+                    elapsed_ms=elapsed_ms,
+                    params=params,
+                    res_summary=f"error={last_err[:140]}",
+                )
                 if attempt < max_retries:
                     delay = min(10.0, base_delay * (2 ** attempt) + random.uniform(0.05, 0.3))
                     logger.warning(
-                        "provider=%s error=%s attempt=%d/%d retrying_in=%.2fs",
-                        provider, last_err, attempt + 1, max_retries + 1, delay,
+                        "[API] %s error=%s retry %d/%d in %.2fs",
+                        provider.upper(), last_err[:100], attempt + 1, max_retries + 1, delay,
                     )
                     time.sleep(delay)
                     continue
@@ -731,35 +875,19 @@ def search_pubmed(query: str, *, client: httpx.Client | None = None, limit: int 
 
 
 def search_crossref(query: str, *, client: httpx.Client | None = None, limit: int = 2) -> list[dict[str, Any]]:
-    global _CROSSREF_LAST_CALL_TS, _CROSSREF_COOLDOWN_UNTIL
     base_url = get_env_url("CROSSREF_API_BASE_URL")
     if not base_url or not query.strip():
         return []
     cache_key = f"crossref:{query.strip().lower()}:{limit}"
 
     def _fetch() -> list[dict[str, Any]]:
-        global _CROSSREF_LAST_CALL_TS, _CROSSREF_COOLDOWN_UNTIL
         mailto = os.environ.get("CROSSREF_MAILTO", "").strip()
-        min_interval = 0.35 if mailto else 1.05
-        with _CROSSREF_RATE_LOCK:
-            now = time.monotonic()
-            if now < _CROSSREF_COOLDOWN_UNTIL:
-                return []
-            wait_sec = (_CROSSREF_LAST_CALL_TS + min_interval) - now
-            if wait_sec > 0:
-                time.sleep(wait_sec)
-            _CROSSREF_LAST_CALL_TS = time.monotonic()
-
         params: dict[str, Any] = {"query": query.strip(), "rows": limit}
         if mailto:
             params["mailto"] = mailto
         resp, _ = request_with_backoff(
             "GET", base_url, params=params, provider="crossref", client=client
         )
-        if resp is not None and resp.status_code == 429:
-            with _CROSSREF_RATE_LOCK:
-                _CROSSREF_COOLDOWN_UNTIL = time.monotonic() + 30.0
-            return []
         if resp is None or resp.status_code >= 400:
             return []
         try:
