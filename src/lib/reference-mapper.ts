@@ -303,9 +303,15 @@ export async function validateReferenceForScene(
   // Local ML OpenCLIP pixel-level fallback when external Vision APIs are rate-limited (429/403)
   const mlBase = getEnvUrl("VIDEO_INTELLIGENCE_API_URL") || "http://127.0.0.1:8001";
   const mlToken = getEnvVar("VIDEO_INTELLIGENCE_API_TOKEN");
+  const mlClientId = getEnvVar("STUDIO_CLIENT_ID") || "reelforge-nextjs-studio";
+  const mlClientToken = getEnvVar("STUDIO_CLIENT_TOKEN");
   try {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "X-Client-Id": mlClientId,
+    };
     if (mlToken) headers["X-Intelligence-Token"] = mlToken;
+    if (mlClientToken) headers["X-Client-Token"] = mlClientToken;
     const mlRes = await loggedFetch("ml_clip_ref", `${mlBase.replace(/\/+$/, "")}/api/v1/rank-candidates`, {
       method: "POST",
       headers,

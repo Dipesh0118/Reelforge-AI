@@ -41,8 +41,11 @@ function ensureSqliteSchema() {
 
 export function runSqlQuery<T = Record<string, unknown>>(sql: string): T[] {
   ensureSqliteSchema();
-  const out = execFileSync("/usr/bin/sqlite3", ["-cmd", ".timeout 5000", "-json", DB_PATH, sql], {
+  const out = execFileSync("/usr/bin/sqlite3", ["-cmd", ".timeout 5000", "-json", DB_PATH], {
+    input: `${sql}\n`,
     encoding: "utf-8",
+    maxBuffer: 32 * 1024 * 1024,
+    timeout: 15000,
     stdio: ["pipe", "pipe", "pipe"],
   }).trim();
   if (!out) return [];
@@ -55,8 +58,11 @@ export function runSqlQuery<T = Record<string, unknown>>(sql: string): T[] {
 
 export function runSqlExec(sql: string): void {
   ensureSqliteSchema();
-  execFileSync("/usr/bin/sqlite3", ["-cmd", ".timeout 5000", DB_PATH, `BEGIN IMMEDIATE; ${sql} COMMIT;`], {
+  execFileSync("/usr/bin/sqlite3", ["-cmd", ".timeout 5000", DB_PATH], {
+    input: `BEGIN IMMEDIATE;\n${sql}\nCOMMIT;\n`,
     encoding: "utf-8",
+    maxBuffer: 32 * 1024 * 1024,
+    timeout: 15000,
     stdio: ["pipe", "pipe", "pipe"],
   });
 }
