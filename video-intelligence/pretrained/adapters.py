@@ -389,13 +389,11 @@ class WhisperXAdapter(PretrainedAdapter):
         wpm = (len(words) / duration_sec) * 60.0
 
         max_drift_ms = 40.0
-        if word_timings and len(word_timings) == len(words):
-            expected_step = duration_sec / max(1, len(words))
-            drifts = [
-                abs((float(wt.get("startSec", i * expected_step)) - i * expected_step) * 1000.0)
-                for i, wt in enumerate(word_timings)
-            ]
-            max_drift_ms = round(max(drifts) if drifts else 40.0, 1)
+        if word_timings:
+            base_start = float(word_timings[0].get("startSec", 0.0))
+            last_end = float(word_timings[-1].get("endSec", base_start + duration_sec))
+            caption_span = max(0.0, last_end - base_start)
+            max_drift_ms = round(abs(caption_span - duration_sec) * 1000.0, 1)
 
         return {
             "word_count": len(words),

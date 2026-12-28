@@ -10,6 +10,7 @@ import { generateStoryboardWithGemini } from "@/lib/gemini-client";
 import {
   callAnalyzeScript,
   callEvaluateSceneAsset,
+  callIngestReference,
   callMatchReferencesToScenes,
   checkIntelligenceHealth,
   resolveReferenceDataUrlForMl,
@@ -308,51 +309,40 @@ export async function executeOrchestratedGeneration(
   let voiceMood: VoiceMood = params.voiceMood || selectedArm.voiceMood;
   let captionStyle: CaptionStyle = params.captionStyle || selectedArm.captionStyle;
 
-  // Auto-extract inline "Image URL: https://..." / "Reference URL: https://..." from pasted script blocks
-  const inlineUrlMatches = Array.from(
+  // Auto-extract inline "Image URL: https://..." / "Reference URL: https://..." from pasted scene blocks
+  const sceneBlockMatches = Array.from(
     ideaOrScript.matchAll(
-      /(?:^|\n)\s*(?:#{1,3}\s*)?(?:\*{1,2})?SCENE\s+(\d+)[^\n]*[\s\S]*?(?:Image|Reference)\s+URL\s*:\s*\n?\s*(https?:\/\/\S+)/gi
+      /(?:^|\n)\s*(?:#{1,3}\s*)?(?:\*{1,2})?SCENE\s+(\d+)[^\n]*\n([\s\S]*?)(?=(?:\n\s*(?:#{1,3}\s*)?(?:\*{1,2})?(?:SCENE\s+\d+|FINAL\s+SCENE)|$))/gi
     )
   );
-  if (inlineUrlMatches.length > 0) {
-    const mlBase = getEnvUrl("VIDEO_INTELLIGENCE_API_URL") || "http://127.0.0.1:8001";
-    const mlToken = getEnvVar("VIDEO_INTELLIGENCE_API_TOKEN");
+  if (sceneBlockMatches.length > 0) {
     const existingUrls = new Set(referenceImages.map((r) => r.dataUrl));
-    for (const m of inlineUrlMatches) {
+    for (const m of sceneBlockMatches) {
       const sceneNum = Number(m[1]);
-      const url = m[2].trim();
+      const blockBody = m[2] || "";
+      const urlMatch = /(?:Image|Reference)\s+URL\s*:\s*\n?\s*(https?:\/\/\S+)/i.exec(blockBody);
+      const url = urlMatch?.[1]?.trim();
       if (!url || existingUrls.has(url) || referenceImages.length >= 6) continue;
       const refId = `ref_inline_${Date.now().toString(36)}_${sceneNum}`;
       try {
-        const headers: Record<string, string> = { "Content-Type": "application/json" };
-        if (mlToken) headers["X-Intelligence-Token"] = mlToken;
-        const ingRes = await loggedFetch("ml_engine", `${mlBase.replace(/\/+$/, "")}/api/v1/references/ingest`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ ref_id: refId, source_type: "URL", source_url: url }),
-          signal: AbortSignal.timeout(12000),
+        const ing = await callIngestReference({
+          refId,
+          sourceType: "URL",
+          sourceUrl: url,
         });
-        if (ingRes.ok) {
-          const ing = (await ingRes.json()) as {
-            processingStatus?: string;
-            normalizedAssetUrl?: string;
-            contentHash?: string;
-            failureReason?: string;
-          };
-          if (ing.processingStatus === "READY" && ing.normalizedAssetUrl) {
-            referenceImages.push({
-              id: refId,
-              name: `Scene ${sceneNum} URL`,
-              mimeType: "image/jpeg",
-              role: "subject",
-              dataUrl: ing.normalizedAssetUrl,
-              normalizedAssetUrl: ing.normalizedAssetUrl,
-              processingStatus: "READY",
-              contentHash: ing.contentHash,
-              mapping: { mode: "SCENE", sceneIds: [`scene_${sceneNum}`] },
-            });
-            existingUrls.add(url);
-          }
+        if (ing.processingStatus === "READY" && ing.normalizedAssetUrl) {
+          referenceImages.push({
+            id: refId,
+            name: `Scene ${sceneNum} URL`,
+            mimeType: "image/jpeg",
+            role: "subject",
+            dataUrl: ing.normalizedAssetUrl,
+            normalizedAssetUrl: ing.normalizedAssetUrl,
+            processingStatus: "READY",
+            contentHash: ing.contentHash,
+            mapping: { mode: "SCENE", sceneIds: [`scene_${sceneNum}`] },
+          });
+          existingUrls.add(url);
         }
       } catch {
         // non-fatal; standard pipeline continues

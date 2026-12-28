@@ -73,6 +73,44 @@ async function fetchWithRetry(
   throw lastErr instanceof Error ? lastErr : new Error("ML Intelligence API request failed");
 }
 
+export async function callIngestReference(params: {
+  refId: string;
+  sourceType: "URL" | "UPLOAD";
+  sourceUrl?: string;
+  dataUrl?: string;
+}): Promise<{
+  processingStatus?: string;
+  normalizedAssetUrl?: string;
+  contentHash?: string;
+  failureReason?: string;
+}> {
+  const base = getMlBaseUrl();
+  const res = await fetchWithRetry(
+    `${base}/api/v1/references/ingest`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({
+        ref_id: params.refId,
+        source_type: params.sourceType,
+        source_url: params.sourceUrl,
+        data_url: params.dataUrl,
+      }),
+    },
+    12000,
+    1
+  );
+  if (!res.ok) {
+    throw new Error(`ML ingest_reference failed (${res.status})`);
+  }
+  return (await res.json()) as {
+    processingStatus?: string;
+    normalizedAssetUrl?: string;
+    contentHash?: string;
+    failureReason?: string;
+  };
+}
+
 function authHeaders(): Record<string, string> {
   const token = getMlToken();
   const clientId = getServiceClientId();
