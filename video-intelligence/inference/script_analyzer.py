@@ -252,9 +252,23 @@ class ScriptIntelligenceAnalyzer:
             segments = [{"header": "SCENE 1", "narration": inferred_topic, "on_screen_text": inferred_topic.upper()[:36]}]
 
         total = len(segments)
-        slot_dur = round(max(2.2, min(12.0, duration_seconds / max(1, total))), 2)
+        # Speech-aware & narrative-purpose beat pacing instead of uniform equal slicing
+        raw_speech_secs: list[float] = []
+        for s in segments:
+            wc = max(3, len(str(s.get("narration") or "").split()))
+            # ~2.45 words/sec conversational pace + 0.55s beat breathing room
+            raw_speech_secs.append(round(max(2.4, min(16.0, wc / 2.45 + 0.55)), 2))
+        explicit_total = sum(float(s["duration_sec"]) for s in segments if s.get("duration_sec"))
+        raw_sum = sum(raw_speech_secs) or 1.0
+        scale_to_budget = (
+            min(1.25, max(0.75, duration_seconds / raw_sum))
+            if explicit_total <= 0 and duration_seconds > 0
+            else 1.0
+        )
+
         cursor = 0.0
         scenes: list[SceneRepresentation] = []
+        recurring_objects: list[str] = []
 
         for idx, seg in enumerate(segments):
             narration = str(seg["narration"])
@@ -271,20 +285,51 @@ class ScriptIntelligenceAnalyzer:
             cand_cats = [VisualCategory(c) for c in m4_pred["candidate_categories"]]
             emotion = EmotionLabel(m5_pred["emotion"])
             primary_subj, sec_subj, action = _extract_subjects_and_action(narration, inferred_topic, visual_hint=visual_dir)
+            if primary_subj and primary_subj not in recurring_objects:
+                recurring_objects.append(primary_subj)
 
             must_have = [primary_subj]
             if sec_subj and sec_subj != primary_subj:
                 must_have.append(sec_subj)
 
             on_screen = str(seg.get("on_screen_text") or "").strip() or " ".join(tokenize_semantic(narration)[:4]).upper() or inferred_topic.upper()[:32]
-            seg_dur = float(seg["duration_sec"]) if seg.get("duration_sec") else slot_dur
+            est_speech = raw_speech_secs[idx]
+            seg_dur = float(seg["duration_sec"]) if seg.get("duration_sec") else round(max(2.2, min(16.0, est_speech * scale_to_budget)), 2)
             start_t = round(cursor, 2)
             end_t = round(cursor + seg_dur, 2)
             cursor = end_t
 
+            # Semantic Beat Planner metadata & per-beat expressive VoiceDirection
+            purpose_map = {
+                "hook": ("hook", {"mood": "excited", "energy": 88, "pace": 1.03, "pauseBeforeMs": 0, "pauseAfterMs": 180, "deliveryNote": "High energy, immediate hook delivery"}),
+                "scientific_explanation": ("explanation", {"mood": "serious", "energy": 68, "pace": 0.97, "pauseBeforeMs": 120, "pauseAfterMs": 220, "deliveryNote": "Clear, steady, confident explanation"}),
+                "reveal": ("reveal", {"mood": "suspenseful", "energy": 84, "pace": 0.96, "pauseBeforeMs": 220, "pauseAfterMs": 260, "deliveryNote": "Slow buildup into strong emphasis on the reveal"}),
+                "twist": ("reveal", {"mood": "suspenseful", "energy": 86, "pace": 0.95, "pauseBeforeMs": 250, "pauseAfterMs": 250, "deliveryNote": "Dramatic pause before twist"}),
+                "proof": ("example", {"mood": "curious", "energy": 74, "pace": 1.0, "pauseBeforeMs": 100, "pauseAfterMs": 180, "deliveryNote": "Conversational, concrete proof"}),
+                "cta": ("cta", {"mood": "calm", "energy": 76, "pace": 0.99, "pauseBeforeMs": 150, "pauseAfterMs": 200, "deliveryNote": "Friendly, natural takeaway"}),
+            }
+            narrative_purpose, vdir_base = purpose_map.get(
+                role,
+                ("escalation" if emotion in (EmotionLabel.FEAR, EmotionLabel.SUSPENSE) else "context",
+                 {"mood": "curious", "energy": 72, "pace": 0.99, "pauseBeforeMs": 100, "pauseAfterMs": 180, "deliveryNote": "Conversational, engaging pacing"}),
+            )
+            emph_tokens = [w for w in tokenize_semantic(narration)[:3]]
+            voice_dir = {**vdir_base, "emphasis": emph_tokens}
+            core_concept = f"{primary_subj.replace('_', ' ')}: {action.replace('_', ' ')}"
+            visual_metaphor = (
+                f"Visual contrast showing {primary_subj.replace('_', ' ')} {action.replace('_', ' ')}"
+                if claim_type in ("metaphor", "hypothetical")
+                else f"Concrete visual of {primary_subj.replace('_', ' ')}"
+            )
+            transition_intent = (
+                "Escalate tension into next reveal"
+                if idx < total - 2
+                else ("Deliver payoff" if idx == total - 2 else "Close with memorable CTA")
+            )
+
             conf = round(0.5 * float(m4_pred["confidence"]) + 0.5 * float(m5_pred["confidence"]), 3)
             rationale = (
-                f"Role='{role}', Emotion='{emotion.value}' (conf={m5_pred['confidence']}), "
+                f"Role='{role}', Purpose='{narrative_purpose}', Emotion='{emotion.value}' (conf={m5_pred['confidence']}), "
                 f"VisualType='{primary_cat.value}' via "
                 f"{'visual_direction' if visual_dir else ('mechanism' if flags['explains_scientific_mechanism'] else 'narrative')} cues."
             )
@@ -322,10 +367,24 @@ class ScriptIntelligenceAnalyzer:
                     factual_claims=factual_claims,
                     confidence=conf,
                     rationale=rationale,
+                    narrative_purpose=narrative_purpose,
+                    core_concept=core_concept,
+                    visual_metaphor=visual_metaphor,
+                    transition_intent=transition_intent,
+                    estimated_speech_sec=est_speech,
+                    voice_direction=voice_dir,
                 )
             )
 
         char_profile = extract_character_profile(script_text, inferred_topic)
+        continuity_profile = {
+            "character_identity": char_profile.get("character_description") or f"Consistent presenter/subject for '{inferred_topic[:48]}'",
+            "environment": "Cohesive real-world & cinematic setting",
+            "lighting": "vibrant_luminous" if "dark" not in style.lower() else "dramatic_volumetric",
+            "color_palette": ["#e0f2fe", "#38bdf8", "#0284c7"] if "dark" not in style.lower() else ["#0b1120", "#1e3a8a", "#38bdf8"],
+            "camera_progression": [s.camera for s in scenes[:6]],
+            "recurring_objects": recurring_objects[:5],
+        }
         return StandardScriptRepresentation(
             video_id=f"vid_{uuid.uuid4().hex[:8]}",
             topic=inferred_topic,
@@ -335,9 +394,10 @@ class ScriptIntelligenceAnalyzer:
             platform=platform,
             audience=audience,
             character_profile=char_profile,
+            continuity_profile=continuity_profile,
             global_style={
                 "visual_style": style,
-                "lighting": "vibrant_luminous",
+                "lighting": continuity_profile["lighting"],
                 "character_consistency": char_profile.get("continuity_lock", True),
                 "character_description": char_profile.get("character_description", ""),
             },

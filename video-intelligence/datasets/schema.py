@@ -110,6 +110,12 @@ class SceneRepresentation(BaseModel):
     factual_claims: list[dict[str, Any]] = Field(default_factory=list)
     confidence: float = Field(default=0.8, ge=0.0, le=1.0)
     rationale: str = ""
+    narrative_purpose: str = "build"
+    core_concept: str = ""
+    visual_metaphor: str = ""
+    transition_intent: str = ""
+    estimated_speech_sec: float = 4.0
+    voice_direction: dict[str, Any] = Field(default_factory=dict)
 
 
 class StandardScriptRepresentation(BaseModel):
@@ -121,6 +127,7 @@ class StandardScriptRepresentation(BaseModel):
     platform: str = "instagram_reels"
     audience: str = "general"
     character_profile: dict[str, Any] = Field(default_factory=dict)
+    continuity_profile: dict[str, Any] = Field(default_factory=dict)
     global_style: dict[str, Any] = Field(default_factory=dict)
     scenes: list[SceneRepresentation] = Field(default_factory=list)
 

@@ -96,6 +96,22 @@ export interface SceneOperationDecision {
   alternatives: OperationType[];
   ranked_operations?: Array<{ op: OperationType; score: number; reason: string }>;
   reason: string;
+  semantic_beat?: {
+    narrative_purpose: string;
+    core_concept: string;
+    visual_metaphor: string;
+    transition_intent: string;
+    estimated_speech_sec: number;
+  };
+  voice_direction?: {
+    mood: "curious" | "suspenseful" | "excited" | "calm" | "serious";
+    energy: number;
+    pace: number;
+    emphasis: string[];
+    pauseBeforeMs: number;
+    pauseAfterMs: number;
+    deliveryNote: string;
+  };
   visual_plan: SceneVisualPlan;
   generation: {
     prompt: string;

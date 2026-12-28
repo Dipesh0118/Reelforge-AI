@@ -525,6 +525,65 @@ export default function SceneReviewPanel({ project, onProjectUpdated }: SceneRev
           <p className="text-slate-200">
             <span className="font-semibold text-slate-400">Narration:</span> &ldquo;{scene.voiceoverText}&rdquo;
           </p>
+          {scene.audioUrl && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-black/25 px-2.5 py-1.5">
+              <span className="text-[10px] font-semibold text-slate-300">Scene Voiceover:</span>
+              <audio
+                key={scene.audioUrl}
+                controls
+                preload="none"
+                src={
+                  scene.audioUrl.startsWith("/generated/")
+                    ? `/api/media/${scene.audioUrl.slice("/generated/".length)}`
+                    : scene.audioUrl
+                }
+                className="h-7 max-w-[240px]"
+              />
+              {scene.voiceDirection && (
+                <span className="text-[10px] text-cyan-200">
+                  {scene.voiceDirection.mood} • energy {scene.voiceDirection.energy}/100 ({scene.voiceDirection.deliveryNote})
+                </span>
+              )}
+            </div>
+          )}
+          {scene.semanticBeat && (
+            <div className="rounded-lg border border-violet-500/25 bg-violet-500/10 p-2 text-[10px] text-violet-100">
+              <span className="font-semibold">Beat Plan ({scene.semanticBeat.narrativePurpose}):</span>{" "}
+              {scene.semanticBeat.coreConcept} • {scene.semanticBeat.transitionIntent}
+            </div>
+          )}
+          {(scene.sceneImages || []).filter((im) => im.url).length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold text-slate-400">
+                Scene Visual Candidates ({(scene.sceneImages || []).filter((im) => im.url).length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(scene.sceneImages || [])
+                  .filter((im) => im.url)
+                  .slice(0, 4)
+                  .map((im, cIdx) => {
+                    const imgSrc = im.url.startsWith("/generated/")
+                      ? `/api/media/${im.url.slice("/generated/".length)}`
+                      : im.url;
+                    const isPrimary = scene.generatedImageUrl === im.url;
+                    return (
+                      <div
+                        key={`${im.url}-${cIdx}`}
+                        title={`${im.source}: ${im.keywords}`}
+                        className={`relative overflow-hidden rounded border ${
+                          isPrimary ? "border-neon ring-1 ring-neon/60" : "border-white/15 opacity-80"
+                        }`}
+                      >
+                        <img src={imgSrc} alt={im.keywords} className="h-12 w-9 object-cover" />
+                        <span className="block truncate bg-black/70 px-1 text-[8px] text-slate-200 max-w-[42px]">
+                          {im.source.replace(/_/g, " ")}
+                        </span>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
           {scene.mlDecision?.reason && (
             <p className="text-[11px] text-slate-400">{scene.mlDecision.reason}</p>
           )}

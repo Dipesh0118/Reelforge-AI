@@ -4,7 +4,7 @@ import path from "path";
 import { promisify } from "util";
 import { registerJobChildProcess } from "@/lib/job-manager";
 import { withResourceSlot } from "@/lib/resource-scheduler";
-import type { VideoScene, VoiceMood, WordTiming } from "@/types/studio";
+import type { VideoScene, VoiceDirection, VoiceMood, WordTiming } from "@/types/studio";
 
 const execFileAsync = promisify(execFile);
 const AUDIO_DIR = path.join(process.cwd(), "data", "private_media", "audio");
@@ -184,6 +184,7 @@ export async function synthesizeSceneVoiceover(params: {
   emphasisWords?: string[];
   mood: VoiceMood;
   speed: number;
+  voiceDirection?: VoiceDirection;
   lockedEdgeVoice?: string;
   forceMacOsOnly?: boolean;
   jobId?: string;
@@ -203,9 +204,16 @@ export async function synthesizeSceneVoiceover(params: {
     : params.lockedEdgeVoice
       ? [params.lockedEdgeVoice, params.lockedEdgeVoice]
       : [edgePreset.voice, edgePreset.backupVoice];
-  const clampedSpeed = Math.max(0.88, Math.min(1.12, params.speed || 1.0));
+  const vdirPace = params.voiceDirection?.pace ? Math.max(0.92, Math.min(1.06, params.voiceDirection.pace)) : 1.0;
+  const clampedSpeed = Math.max(0.88, Math.min(1.14, (params.speed || 1.0) * vdirPace));
   const speedDelta = Math.round((clampedSpeed - 1.0) * 100) + Math.min(2, edgePreset.rateOffset);
   const rateArg = `${speedDelta >= 0 ? "+" : ""}${Math.max(-12, Math.min(14, speedDelta))}%`;
+  const pitchArg =
+    params.voiceDirection?.mood === "excited"
+      ? "+1Hz"
+      : params.voiceDirection?.mood === "suspenseful" || params.voiceDirection?.mood === "serious"
+        ? "-2Hz"
+        : edgePreset.pitch;
 
   for (const voiceName of voicesToTry) {
     try {
@@ -220,7 +228,7 @@ export async function synthesizeSceneVoiceover(params: {
               "--voice",
               voiceName,
               `--rate=${rateArg}`,
-              `--pitch=${edgePreset.pitch}`,
+              `--pitch=${pitchArg}`,
               "--text",
               cleanText,
               "--write-media",
@@ -369,6 +377,7 @@ export async function synthesizeProjectVoiceovers(
     emphasisWords: scenes[0].emphasisWords,
     mood,
     speed,
+    voiceDirection: scenes[0].voiceDirection,
     jobId,
   });
 
@@ -435,6 +444,7 @@ export async function synthesizeProjectVoiceovers(
         emphasisWords: scene.emphasisWords,
         mood,
         speed,
+        voiceDirection: scene.voiceDirection,
         lockedEdgeVoice: lockedEdge,
         forceMacOsOnly: forceMac,
         jobId,

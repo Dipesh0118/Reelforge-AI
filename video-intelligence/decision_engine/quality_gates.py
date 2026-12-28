@@ -180,8 +180,8 @@ def evaluate_five_quality_gates(
             )
         )
 
-    # 5. Audio & Caption Gate
-    if audio_clipping or timing_drift_ms > 350.0 or speech_wpm > 230.0 or readability_score < 50.0:
+    # 5. Audio & Caption Gate (Neural TTS naturally speaks crisp hooks up to ~250 WPM at 1.0x)
+    if audio_clipping or timing_drift_ms > 350.0 or speech_wpm > 265.0 or readability_score < 50.0:
         issues.append(
             GateIssue(
                 gate="audio",
@@ -189,6 +189,16 @@ def evaluate_five_quality_gates(
                 code="AUDIO_CAPTION_SYNC_FAILURE",
                 message=f"Audio/caption gate failed (wpm={speech_wpm:.0f}, drift={timing_drift_ms:.0f}ms, readability={readability_score:.1f}, clipping={audio_clipping}).",
                 recommended_action="repair",
+            )
+        )
+    elif speech_wpm > 225.0:
+        issues.append(
+            GateIssue(
+                gate="audio",
+                severity="soft_warning",
+                code="BRISK_SPEECH_PACE",
+                message=f"Speech pace is brisk (wpm={speech_wpm:.0f}); consider trimming a few words if rushed.",
+                recommended_action="ok",
             )
         )
     elif caption_audio_score < 65.0:

@@ -20,6 +20,15 @@ export function verifyMediaOwnership(
   const stripped = cleanRel.replace(/^(?:api\/media|generated)\//, "");
   const candidateUrls = new Set([`/api/media/${stripped}`, `/generated/${stripped}`]);
 
+  // Allow creator's own voice-audition sample clips
+  if (stripped.startsWith("audio/audition_")) {
+    const expectedPrefix = `audio/audition_${(callerClientId || "local").replace(/[^a-zA-Z0-9_-]/g, "")}_`;
+    return {
+      authorized: !callerClientId || stripped.startsWith(expectedPrefix),
+      knownOwner: callerClientId,
+    };
+  }
+
   // 1. Check authoritative projects on disk for matching scene visuals, sub-beats, audio, or exports
   const allProjects = readDb().projects;
   for (const proj of allProjects) {

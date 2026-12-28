@@ -64,6 +64,16 @@ export interface ReferenceImage {
   matchReason?: string;
 }
 
+export interface VoiceDirection {
+  mood: "curious" | "suspenseful" | "excited" | "calm" | "serious";
+  energy: number;
+  pace: number;
+  emphasis: string[];
+  pauseBeforeMs: number;
+  pauseAfterMs: number;
+  deliveryNote: string;
+}
+
 export interface WordTiming {
   word: string;
   startSec: number;
@@ -119,6 +129,14 @@ export interface VideoScene {
   sfx: SfxCue;
   particleOverlay: "none" | "sparks" | "film_grain" | "light_leak" | "grid_pulse";
   wordTimings: WordTiming[];
+  voiceDirection?: VoiceDirection;
+  semanticBeat?: {
+    narrativePurpose: string;
+    coreConcept: string;
+    visualMetaphor: string;
+    transitionIntent: string;
+    estimatedSpeechSec: number;
+  };
   alignmentMetadata?: {
     alignmentSource: "EDGE_TTS_VTT" | "MACOS_SAY_ESTIMATED" | "HEURISTIC";
     alignmentGranularity: "PHRASE" | "ESTIMATED";
@@ -320,6 +338,14 @@ export interface VideoProject {
   exportProfile?: "instagram_reels" | "youtube_shorts" | "tiktok";
   versionTag?: string;
   revision?: number;
+  continuityProfile?: {
+    characterIdentity: string;
+    environment: string;
+    lighting: string;
+    colorPalette: string[];
+    cameraProgression: string[];
+    recurringObjects: string[];
+  };
   createdAt: string;
   updatedAt: string;
   // Optional Phase 2 Orchestrator metadata (backward-compatible)

@@ -246,6 +246,16 @@ function buildScenesFromMlPlan(
       sfx,
       particleOverlay: "light_leak",
       wordTimings: computeWordTimings(dec.narration, startSec, dur, emphasis),
+      voiceDirection: dec.voice_direction,
+      semanticBeat: dec.semantic_beat
+        ? {
+            narrativePurpose: dec.semantic_beat.narrative_purpose,
+            coreConcept: dec.semantic_beat.core_concept,
+            visualMetaphor: dec.semantic_beat.visual_metaphor,
+            transitionIntent: dec.semantic_beat.transition_intent,
+            estimatedSpeechSec: dec.semantic_beat.estimated_speech_sec,
+          }
+        : undefined,
       mlDecision: dec,
       approvalStatus: "pending",
       regenerationCount: 0,
@@ -624,7 +634,16 @@ export async function executeOrchestratedGeneration(
             storageUri: assetUri,
             imageBase64: imgB64,
             referenceImageUri: refDataUrl,
-            description: `${sc.headlineText} ${sc.searchKeywords || ""} ${(sc.sceneImages || []).map((im) => im.keywords).join(" ")}`.trim(),
+            description: [
+              sc.headlineText,
+              sc.mlDecision?.visual_plan?.subject?.replace(/_/g, " "),
+              sc.mlDecision?.visual_plan?.secondary_subject?.replace(/_/g, " "),
+              sc.searchKeywords,
+              (sc.sceneImages || []).map((im) => im.keywords).join(" "),
+            ]
+              .filter(Boolean)
+              .join(" ")
+              .trim(),
             durationSeconds: sc.durationSec,
             motionPreset: sc.animation,
             motionIntensity: sc.motionIntensity,

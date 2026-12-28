@@ -111,6 +111,8 @@ export default function StudioPage() {
   const [platform, setPlatform] = useState<PlatformTarget>("instagram_reels");
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle | "auto">("auto");
   const [voiceMood, setVoiceMood] = useState<VoiceMood | "auto">("auto");
+  const [auditioning, setAuditioning] = useState(false);
+  const [auditionAudioUrl, setAuditionAudioUrl] = useState<string | null>(null);
   const [voiceSpeed, setVoiceSpeed] = useState<number>(1.0);
   const [referenceImages, setReferenceImages] = useState<ReferenceImage[]>([]);
   const [analyzingRefs, setAnalyzingRefs] = useState(false);
@@ -918,10 +920,37 @@ export default function StudioPage() {
             {/* Appealing AI Voiceover & Captions */}
             <div className="grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-obsidian/60 p-2.5">
               <div>
-                <label className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase text-slate-400">
-                  <Mic className="h-3 w-3 text-neon" />
-                  Voice Tone
-                </label>
+                <div className="flex items-center justify-between gap-1">
+                  <label className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase text-slate-400">
+                    <Mic className="h-3 w-3 text-neon" />
+                    Voice Tone
+                  </label>
+                  <button
+                    type="button"
+                    disabled={auditioning}
+                    onClick={async () => {
+                      setAuditioning(true);
+                      try {
+                        const res = await fetch("/api/voice-audition", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            mood: voiceMood === "auto" ? "dramatic" : voiceMood,
+                            speed: voiceSpeed,
+                            sampleText: ideaOrScript.trim().slice(0, 140) || undefined,
+                          }),
+                        });
+                        const data = (await res.json()) as { audioUrl?: string };
+                        if (data.audioUrl) setAuditionAudioUrl(data.audioUrl);
+                      } finally {
+                        setAuditioning(false);
+                      }
+                    }}
+                    className="mb-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
+                  >
+                    {auditioning ? "..." : "Audition"}
+                  </button>
+                </div>
                 <select
                   value={voiceMood}
                   onChange={(e) => setVoiceMood(e.target.value as VoiceMood | "auto")}
@@ -934,6 +963,9 @@ export default function StudioPage() {
                   <option value="warm">Friendly Warm</option>
                   <option value="dramatic">Deep Dramatic</option>
                 </select>
+                {auditionAudioUrl && (
+                  <audio key={auditionAudioUrl} controls autoPlay src={auditionAudioUrl} className="mt-1.5 h-6 w-full" />
+                )}
               </div>
 
               <div>
@@ -942,9 +974,9 @@ export default function StudioPage() {
                 </label>
                 <input
                   type="range"
-                  min={0.85}
-                  max={1.25}
-                  step={0.05}
+                  min={0.88}
+                  max={1.12}
+                  step={0.02}
                   value={voiceSpeed}
                   onChange={(e) => setVoiceSpeed(Number(e.target.value))}
                   className="mt-2 w-full accent-neon"

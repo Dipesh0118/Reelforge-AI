@@ -591,14 +591,21 @@ class VideoIntelligenceEngine:
             f"vertical 9:16 composition showing {subj_phrase}{sec_phrase}, "
             f"camera {varied_camera.replace('_', ' ')}, direction: {visual_intent_clean or sc.narration}"
         )
-        # Derive distinct shot search queries from explicit visual_intent shots (separated by . or ;) when authored
-        shot_phrases = [
-            " ".join(s.split()[:5]).strip()
-            for s in visual_intent_clean.replace(";", ".").split(".")
-            if len(s.strip()) >= 6 and not s.strip().lower().startswith("show ")
-        ]
+        # Derive distinct concrete shot search queries from explicit visual_intent shots, filtering out style-boilerplate headers
+        _style_noise_re = re.compile(
+            r"\b(cinematic\s+3d\s+animation|realistic\s+visuals?|suspenseful\s+science\s+explainer|instagram\s+reel|9:16|vertical\s+visuals?|fast[- ]paced\s+storytelling)\b",
+            flags=re.I,
+        )
+        shot_phrases: list[str] = []
+        for raw_shot in visual_intent_clean.replace(";", ".").split("."):
+            cleaned_shot = _style_noise_re.sub("", raw_shot).strip(" ,;:-")
+            cleaned_shot = re.sub(r"\s+", " ", cleaned_shot).strip()
+            if len(cleaned_shot) >= 5 and not cleaned_shot.lower().startswith("show "):
+                shot_phrases.append(" ".join(cleaned_shot.split()[:5]).strip())
         default_kw = " ".join([subj_phrase, sc.secondary_subject.replace("_", " ") if sc.secondary_subject else ""]).strip()
-        sub_queries = shot_phrases[:3] if len(shot_phrases) >= 2 else ([visual_intent_clean[:60]] if shot_phrases else [default_kw])
+        sub_queries = shot_phrases[:3] if len(shot_phrases) >= 2 else ([shot_phrases[0]] if shot_phrases else [default_kw])
+        if default_kw and all(default_kw.lower() not in q.lower() for q in sub_queries):
+            sub_queries = [default_kw, *sub_queries][:3]
         preventive = VDPDStore(self.base_dir).get_preventive_rules()
         neg_extra = [str(r.get("negative_token", "")) for r in preventive[:5] if r.get("negative_token")]
         neg_prompt = ", ".join(list(dict.fromkeys(sc.must_not_have + ["low_resolution", "blurry", "cropped_subject"] + neg_extra)))
@@ -617,6 +624,14 @@ class VideoIntelligenceEngine:
             "alternatives": [c["op"] for c in ranked_ops[1:3]],
             "ranked_operations": ranked_ops,
             "reason": f"{op_reason}. {sc.rationale}",
+            "semantic_beat": {
+                "narrative_purpose": sc.narrative_purpose,
+                "core_concept": sc.core_concept,
+                "visual_metaphor": sc.visual_metaphor,
+                "transition_intent": sc.transition_intent,
+                "estimated_speech_sec": sc.estimated_speech_sec,
+            },
+            "voice_direction": sc.voice_direction,
             "visual_plan": {
                 "visual_type": sc.visual_type.value,
                 "candidate_visual_types": [v.value for v in sc.candidate_visual_types],

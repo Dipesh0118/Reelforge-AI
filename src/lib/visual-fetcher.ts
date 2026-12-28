@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import type { AssetRightsRecord, VideoScene } from "@/types/studio";
+import { readPublicVisualAsBase64 } from "@/lib/asset-store";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import { callRankVisualCandidates } from "@/lib/intelligence-client";
 
@@ -237,6 +238,8 @@ function getTitleAnchorWord(videoTitle?: string): string {
  * querying high-quality real photography sources (flickr, stocksnap, rawpixel, nappy, woc_tech, justtakeitfree)
  * and only including nasa/spacex when the query explicitly involves space topics.
  */
+export type VisualRankingStatus = "ml_approved" | "deterministic_fallback" | "not_evaluated" | "rejected";
+
 async function rankPoolWithMl<T extends { url: string; searchText: string; isPortrait?: boolean }>(
   scene: VideoScene,
   query: string,
@@ -244,10 +247,11 @@ async function rankPoolWithMl<T extends { url: string; searchText: string; isPor
   queryWords: string[]
 ): Promise<{
   ordered: T[];
-  feedbackByUrl: Map<string, { mlScore: number; hardPass: boolean; reason: string; rejectedCount: number }>;
+  rankingStatus: VisualRankingStatus;
+  feedbackByUrl: Map<string, { mlScore: number; hardPass: boolean; reason: string; rejectedCount: number; rankingStatus: VisualRankingStatus }>;
 }> {
-  const feedbackByUrl = new Map<string, { mlScore: number; hardPass: boolean; reason: string; rejectedCount: number }>();
-  if (pool.length === 0) return { ordered: pool, feedbackByUrl };
+  const feedbackByUrl = new Map<string, { mlScore: number; hardPass: boolean; reason: string; rejectedCount: number; rankingStatus: VisualRankingStatus }>();
+  if (pool.length === 0) return { ordered: pool, rankingStatus: "not_evaluated", feedbackByUrl };
   try {
     const mlRes = await callRankVisualCandidates({
       narration: `${scene.voiceoverText} ${query}`.trim(),
@@ -293,8 +297,9 @@ async function rankPoolWithMl<T extends { url: string; searchText: string; isPor
       const score = r?.final_rank_score ?? 50;
       const relevance = r?.relevance ?? 50;
       const hardPass = (r?.hard_pass ?? false) && relevance >= 48;
+      const status: VisualRankingStatus = hardPass ? "ml_approved" : "rejected";
       const reason = r?.reason || (hardPass ? "ML ranker approved candidate" : "Failed ML semantic/quality gate");
-      feedbackByUrl.set(item.url, { mlScore: Number(score.toFixed(1)), hardPass, reason, rejectedCount });
+      feedbackByUrl.set(item.url, { mlScore: Number(score.toFixed(1)), hardPass, reason, rejectedCount, rankingStatus: status });
       return { item, score, hardPass };
     });
 
@@ -307,10 +312,20 @@ async function rankPoolWithMl<T extends { url: string; searchText: string; isPor
     const passing = scored.filter((s) => s.hardPass && s.score >= 46);
     return {
       ordered: passing.map((s) => s.item),
+      rankingStatus: passing.length > 0 ? "ml_approved" : "rejected",
       feedbackByUrl,
     };
   } catch {
-    return { ordered: pool, feedbackByUrl };
+    for (const item of pool) {
+      feedbackByUrl.set(item.url, {
+        mlScore: 0,
+        hardPass: false,
+        reason: "ML ranker unavailable; candidate not evaluated",
+        rejectedCount: 0,
+        rankingStatus: "not_evaluated",
+      });
+    }
+    return { ordered: pool, rankingStatus: "not_evaluated", feedbackByUrl };
   }
 }
 
@@ -558,58 +573,11 @@ function toPhotoSearchQuery(rawQuery: string): string {
       (w) =>
         w.length > 2 &&
         !STOP_WORDS.has(w) &&
-        ![
-          "internet",
-          "survive",
-          "dead",
-          "scans",
-          "fail",
-          "tick",
-          "stuck",
-          "forever",
-          "days",
-          "seven",
-          "disappear",
-          "updating",
-          "stop",
-          "wont",
-          "several",
-          "both",
-          "but",
-          "same",
-          "versions",
-          "pull",
-          "back",
-          "towards",
-          "reaches",
-          "resumes",
-          "picks",
-          "directly",
-          "looks",
-          "identical",
-          "stressed",
-          "confident",
-          "smiling",
-          "glowing",
-          "abstract",
-          "macro",
-          "clean",
-          "futuristic",
-          "modern",
-          "bright",
-          "dark",
-          "room",
-          "hands",
-          "tiny",
-          "extreme",
-          "typing",
-          "beam",
-          "line",
-        ].includes(w)
+        !["abstract", "macro", "extremely", "very", "just", "really", "actually"].includes(w)
     );
   if (words.length === 0) return "";
-  // Prefer concrete trailing noun-pair (e.g. "mechanical keyboard", "code editor", "developer laptop")
-  return words.length >= 2 ? words.slice(-2).join(" ") : words[0];
+  // Preserve up to 4 action + subject + environment terms so visual events aren't stripped to bare nouns
+  return words.slice(0, 4).join(" ");
 }
 
 function isPreferDiagramBeat(scene: VideoScene, subIdx: number): boolean {
@@ -966,16 +934,46 @@ async function fetchOneQueryVisual(
     };
   }
 
-  // Optional free stock APIs (Pexels: 200 req/hr, Pixabay: 100 req/min)
-  const pexelsHit = await fetchPexelsPhoto(query, fileKey, usedUrls);
-  if (pexelsHit) return { ...pexelsHit, motif: subMotif, preferCanvasDiagram: false };
+  // Shared cross-provider candidate collection: Pexels + Pixabay + Openverse ranked together
+  const [pexelsRes, pixabayRes, openverseRes] = await Promise.allSettled([
+    fetchPexelsPhoto(query, fileKey, usedUrls),
+    fetchPixabayPhoto(query, fileKey, usedUrls),
+    fetchOpenversePhoto(query, fileKey, usedUrls, batchState, videoTitle, scene),
+  ]);
 
-  const pixabayHit = await fetchPixabayPhoto(query, fileKey, usedUrls);
-  if (pixabayHit) return { ...pixabayHit, motif: subMotif, preferCanvasDiagram: false };
+  type CandidateHit = NonNullable<Awaited<ReturnType<typeof fetchPexelsPhoto>>>;
+  const crossPool: CandidateHit[] = [];
+  if (pexelsRes.status === "fulfilled" && pexelsRes.value) crossPool.push(pexelsRes.value);
+  if (pixabayRes.status === "fulfilled" && pixabayRes.value) crossPool.push(pixabayRes.value);
+  if (openverseRes.status === "fulfilled" && openverseRes.value) crossPool.push(openverseRes.value);
 
-  // FIRST FALLBACK: Openverse CC Search API (clean real photographs, zero watermark logos)
-  const openverseHit = await fetchOpenversePhoto(query, fileKey, usedUrls, batchState, videoTitle, scene);
-  if (openverseHit) return { ...openverseHit, motif: subMotif, preferCanvasDiagram: false };
+  if (crossPool.length > 1) {
+    const queryWords = toPhotoSearchQuery(query).split(/\s+/).filter(Boolean);
+    const rankedCross = await rankPoolWithMl(
+      scene,
+      query,
+      crossPool.map((c) => ({
+        ...c,
+        searchText: `${c.keywords} ${c.source}`,
+        isPortrait: true,
+        imageBase64: readPublicVisualAsBase64(c.url),
+      })),
+      queryWords
+    );
+    const best = rankedCross.ordered[0] || crossPool[0];
+    const fb = rankedCross.feedbackByUrl.get(best.url);
+    return {
+      ...best,
+      mlFeedback: fb
+        ? { mlScore: fb.mlScore, hardPass: fb.hardPass, reason: fb.reason, rejectedCount: fb.rejectedCount }
+        : undefined,
+      motif: subMotif,
+      preferCanvasDiagram: false,
+    };
+  }
+  if (crossPool.length === 1) {
+    return { ...crossPool[0], motif: subMotif, preferCanvasDiagram: false };
+  }
 
   // Retry once with concrete core topic phrase if multi-word scene query had 0 hits (e.g. "human brain")
   const titleAnchor = getTitleAnchorWord(videoTitle);

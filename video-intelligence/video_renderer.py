@@ -1084,7 +1084,8 @@ def _render_project_to_mp4_locked(
             if audio_src is not None:
                 tempo_filter = ""
                 if content_scale < 0.99:
-                    atempo_val = min(1.45, max(0.85, 1.0 / content_scale))
+                    # Gentle tempo cap (<= 1.14x) so speech never sounds rushed or robotic
+                    atempo_val = min(1.14, max(0.88, 1.0 / content_scale))
                     tempo_filter = f"atempo={atempo_val:.4f},"
                 subprocess.run(
                     [
@@ -1161,18 +1162,33 @@ def _render_project_to_mp4_locked(
         _synthesize_music_and_sfx_wav(bed_wav, cursor_sec, music_mood, sfx_events)
         mixed_raw_wav = tmp_dir / "mixed_raw.wav"
         mixed_wav = tmp_dir / "mixed_audio.wav"
-        subprocess.run(
+        # Voice-driven sidechain ducking: music lowers automatically during speech and rises during pauses
+        sc_res = subprocess.run(
             [
                 ffmpeg_exe, "-y",
                 "-i", str(voice_wav),
                 "-i", str(bed_wav),
-                "-filter_complex", "[0:a]volume=1.0[v];[1:a]volume=0.82[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[out]",
+                "-filter_complex",
+                "[0:a]asplit=2[v_sc][v_mix];[1:a][v_sc]sidechaincompress=threshold=0.025:ratio=6:attack=60:release=420:makeup=1[bg_ducked];[v_mix][bg_ducked]amix=inputs=2:duration=first:dropout_transition=2[out]",
                 "-map", "[out]", "-ar", "44100", "-ac", "2", str(mixed_raw_wav),
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            check=True,
+            check=False,
         )
+        if sc_res.returncode != 0 or not mixed_raw_wav.exists():
+            subprocess.run(
+                [
+                    ffmpeg_exe, "-y",
+                    "-i", str(voice_wav),
+                    "-i", str(bed_wav),
+                    "-filter_complex", "[0:a]volume=1.0[v];[1:a]volume=0.72[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[out]",
+                    "-map", "[out]", "-ar", "44100", "-ac", "2", str(mixed_raw_wav),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+            )
         fade_start = max(0.1, round(cursor_sec - 0.55, 2))
         subprocess.run(
             [
