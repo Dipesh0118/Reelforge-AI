@@ -531,7 +531,7 @@ function stripMarkdownLinksAndCitations(raw: string): string {
   return raw
     .replace(/^\s*\[[^\]]+\]\(https?:\/\/[^)]+\)\s*$/gim, "")
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, "$1")
-    .replace(/^\s*Reference\s+URL\s*:\s*\n?\s*https?:\/\/\S+\s*$/gim, "")
+    .replace(/^\s*(?:Image|Reference)\s+URL\s*:\s*\n?\s*https?:\/\/\S+\s*$/gim, "")
     .replace(/^\s*https?:\/\/\S+\s*$/gim, "")
     .replace(/\n\s*(?:#{1,3}\s*)?(?:Mapping\s+instructions|What\s+you\s+should\s+verify|One\s+important\s+note:)[\s\S]*$/i, "")
     .replace(/\n{3,}/g, "\n\n");
@@ -626,8 +626,9 @@ export function parseStructuredScript(
   const h1Match = /(?:^|\n)#\s+([^\n]+)/.exec(cleanedRaw);
   const testTitleMatch = /(?:^|\n)Test script:\s*([^\n]+)/i.exec(cleanedRaw);
   const thumbMatch = /\*\*Thumbnail text:?\*\*\s*([^\n]+)/i.exec(cleanedRaw);
+  const rawH1 = h1Match?.[1] && !/^scene\s+\d+\b/i.test(h1Match[1].trim()) ? h1Match[1] : undefined;
   const title = cleanMarkdownEscapes(
-    (h1Match?.[1] || testTitleMatch?.[1] || thumbMatch?.[1] || "AI Cinematic Short")
+    (rawH1 || testTitleMatch?.[1] || thumbMatch?.[1] || "AI Cinematic Short")
       .replace(/[*#]/g, "")
       .replace(/^(?:instagram reel|youtube shorts?|tiktok|reel)\s+script\s*:\s*/i, "")
   );

@@ -236,7 +236,13 @@ export async function evaluateGeneratedKeyframe(
   };
 }
 
+const _imageProviderCooldownUntil = new Map<string, number>();
+const IMAGE_PROVIDER_COOLDOWN_MS = 10 * 60 * 1000;
+
 async function callOpenAIImage(prompt: string): Promise<{ buf: Buffer; model: string } | null> {
+  if ((_imageProviderCooldownUntil.get("openai_image") || 0) > Date.now()) {
+    return null;
+  }
   const apiKey = getEnvVar("OPENAI_API_KEY");
   const baseUrl = getEnvUrl("OPENAI_API_BASE_URL") || "https://api.openai.com/v1";
   const model = getEnvVar("OPENAI_IMAGE_MODEL") || "gpt-image-1";
@@ -259,7 +265,12 @@ async function callOpenAIImage(prompt: string): Promise<{ buf: Buffer; model: st
       signal: AbortSignal.timeout(35000),
     });
 
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403 || res.status === 429) {
+        _imageProviderCooldownUntil.set("openai_image", Date.now() + IMAGE_PROVIDER_COOLDOWN_MS);
+      }
+      return null;
+    }
     const data = (await res.json()) as {
       data?: Array<{ b64_json?: string; url?: string }>;
     };
@@ -281,6 +292,9 @@ async function callOpenAIImage(prompt: string): Promise<{ buf: Buffer; model: st
 }
 
 async function callGoogleImagen(prompt: string): Promise<{ buf: Buffer; model: string } | null> {
+  if ((_imageProviderCooldownUntil.get("google_imagen") || 0) > Date.now()) {
+    return null;
+  }
   const apiKey = getEnvVar("GOOGLE_API_KEY") || getEnvVar("GEMINI_API_KEY");
   const baseUrl = getEnvUrl("GEMINI_API_BASE_URL");
   if (!apiKey || !baseUrl) return null;
@@ -299,7 +313,12 @@ async function callGoogleImagen(prompt: string): Promise<{ buf: Buffer; model: s
       }),
       signal: AbortSignal.timeout(25000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403 || res.status === 429) {
+        _imageProviderCooldownUntil.set("google_imagen", Date.now() + IMAGE_PROVIDER_COOLDOWN_MS);
+      }
+      return null;
+    }
     const data = (await res.json()) as {
       predictions?: Array<{ bytesBase64Encoded?: string }>;
     };

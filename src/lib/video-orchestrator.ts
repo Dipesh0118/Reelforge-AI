@@ -1,5 +1,7 @@
 import crypto from "crypto";
+import { loggedFetch } from "@/lib/api-logger";
 import { readBrandProfile, readEnvBranding } from "@/lib/brand-profile";
+import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import { buildCanonicalTimeline } from "@/lib/timeline";
 import { recordGenerationAudit } from "@/lib/audit";
 import { listProjectAssets, readPublicVisualAsBase64, saveAssetRecord } from "@/lib/asset-store";
@@ -305,6 +307,58 @@ export async function executeOrchestratedGeneration(
   let selectedArm = selectBestBanditArm(db.memory.arms, archetype);
   let voiceMood: VoiceMood = params.voiceMood || selectedArm.voiceMood;
   let captionStyle: CaptionStyle = params.captionStyle || selectedArm.captionStyle;
+
+  // Auto-extract inline "Image URL: https://..." / "Reference URL: https://..." from pasted script blocks
+  const inlineUrlMatches = Array.from(
+    ideaOrScript.matchAll(
+      /(?:^|\n)\s*(?:#{1,3}\s*)?(?:\*{1,2})?SCENE\s+(\d+)[^\n]*[\s\S]*?(?:Image|Reference)\s+URL\s*:\s*\n?\s*(https?:\/\/\S+)/gi
+    )
+  );
+  if (inlineUrlMatches.length > 0) {
+    const mlBase = getEnvUrl("VIDEO_INTELLIGENCE_API_URL") || "http://127.0.0.1:8001";
+    const mlToken = getEnvVar("VIDEO_INTELLIGENCE_API_TOKEN");
+    const existingUrls = new Set(referenceImages.map((r) => r.dataUrl));
+    for (const m of inlineUrlMatches) {
+      const sceneNum = Number(m[1]);
+      const url = m[2].trim();
+      if (!url || existingUrls.has(url) || referenceImages.length >= 6) continue;
+      const refId = `ref_inline_${Date.now().toString(36)}_${sceneNum}`;
+      try {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (mlToken) headers["X-Intelligence-Token"] = mlToken;
+        const ingRes = await loggedFetch("ml_engine", `${mlBase.replace(/\/+$/, "")}/api/v1/references/ingest`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ ref_id: refId, source_type: "URL", source_url: url }),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (ingRes.ok) {
+          const ing = (await ingRes.json()) as {
+            processingStatus?: string;
+            normalizedAssetUrl?: string;
+            contentHash?: string;
+            failureReason?: string;
+          };
+          if (ing.processingStatus === "READY" && ing.normalizedAssetUrl) {
+            referenceImages.push({
+              id: refId,
+              name: `Scene ${sceneNum} URL`,
+              mimeType: "image/jpeg",
+              role: "subject",
+              dataUrl: ing.normalizedAssetUrl,
+              normalizedAssetUrl: ing.normalizedAssetUrl,
+              processingStatus: "READY",
+              contentHash: ing.contentHash,
+              mapping: { mode: "SCENE", sceneIds: [`scene_${sceneNum}`] },
+            });
+            existingUrls.add(url);
+          }
+        }
+      } catch {
+        // non-fatal; standard pipeline continues
+      }
+    }
+  }
   const { selected: topRules, compactBlock, rawHistoryBaselineTokens } = selectTopKCompactRules(
     db.memory.rules,
     archetype
@@ -443,6 +497,31 @@ export async function executeOrchestratedGeneration(
     if (mlAnalysis.result.archetype && validArchetypes.has(mlAnalysis.result.archetype as VideoProject["archetype"])) {
       archetype = mlAnalysis.result.archetype as VideoProject["archetype"];
       selectedArm = selectBestBanditArm(db.memory.arms, archetype);
+    }
+    if (!params.voiceMood && mlAnalysis.result.scenes.length > 0) {
+      const moodCounts = new Map<string, number>();
+      for (const sc of mlAnalysis.result.scenes) {
+        const m = String(sc.voice_direction?.mood || sc.emotion || "").toLowerCase();
+        if (m) moodCounts.set(m, (moodCounts.get(m) || 0) + 1);
+      }
+      const dominant = Array.from(moodCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+      const mlMoodMap: Record<string, VoiceMood> = {
+        suspenseful: "dramatic",
+        suspense: "dramatic",
+        fear: "dramatic",
+        curious: "storyteller",
+        curiosity: "storyteller",
+        surprise: "storyteller",
+        excited: "energetic",
+        excitement: "energetic",
+        calm: "warm",
+        inspiration: "warm",
+        serious: "authoritative",
+        trust: "authoritative",
+      };
+      if (mlMoodMap[dominant]) {
+        voiceMood = mlMoodMap[dominant];
+      }
     }
 
     let refAssignments: Record<

@@ -328,7 +328,7 @@ def segment_script_sentences(
     # Clean embedded passage wrapper noise, markdown citation links, and Reference URL lines
     cleaned_input = re.sub(r"^\s*\[[^\]]+\]\(https?://[^)]+\)\s*$", "", raw_script, flags=re.MULTILINE)
     cleaned_input = re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", cleaned_input)
-    cleaned_input = re.sub(r"(?im)^\s*Reference\s+URL\s*:\s*\n?\s*https?://\S+\s*$", "", cleaned_input)
+    cleaned_input = re.sub(r"(?im)^\s*(?:Image|Reference)\s+URL\s*:\s*\n?\s*https?://\S+\s*$", "", cleaned_input)
     cleaned_input = re.sub(r"(?im)^\s*https?://\S+\s*$", "", cleaned_input)
     cleaned_input = re.sub(
         r"\n\s*(?:#{1,3}\s*)?(?:Mapping\s+instructions|What\s+you\s+should\s+verify|One\s+important\s+note:)[\s\S]*$",
@@ -346,7 +346,7 @@ def segment_script_sentences(
         parsed: list[dict[str, Any]] = []
         for header, body in scene_blocks:
             vo_m = re.search(
-                r"\*{0,2}Voiceover[^:\n]*:?\*{0,2}\s*\n*\s*([\s\S]*?)(?=(?:\n\s*\*{0,2}(?:Visual(?:s|\s+direction)?|Animation(?:\s+direction)?|Reference\s+URL|On-screen text|End(?:\s+with)?\s*text|Sound(?:\s+effects)?|Time|Production\s+Instructions?)[^:\n]*:?|\n\s*###|\Z))",
+                r"\*{0,2}Voiceover[^:\n]*:?\*{0,2}\s*\n*\s*([\s\S]*?)(?=(?:\n\s*\*{0,2}(?:Visual(?:s|\s+direction)?|Animation(?:\s+direction)?|(?:Image|Reference)\s+URL|On-screen text|End(?:\s+with)?\s*text|Sound(?:\s+effects)?|Time|Production\s+Instructions?)[^:\n]*:?|\n\s*###|\Z))",
                 body,
                 flags=re.I,
             )
@@ -546,10 +546,26 @@ class ScriptIntelligenceAnalyzer:
                 EmotionLabel.INSPIRATION: {"mood": "calm", "energy": 78, "pace": 0.99, "pauseBeforeMs": 120, "pauseAfterMs": 200, "deliveryNote": "Warm, uplifting cadence"},
                 EmotionLabel.SADNESS: {"mood": "serious", "energy": 66, "pace": 0.95, "pauseBeforeMs": 180, "pauseAfterMs": 240, "deliveryNote": "Reflective, empathetic tone"},
             }
+            # Use ML EmotionClassifier (M5) dominant script emotion instead of hardcoded word lists
+            script_m5_pred = self.m5.predict(script_text) if self.m5 is not None else {"emotion": EmotionLabel.CURIOSITY.value}
+            dominant_ml_emotion = str(script_m5_pred.get("emotion") or "").lower()
+            is_ml_suspense = dominant_ml_emotion in ("suspense", "fear") or emotion in (
+                EmotionLabel.SUSPENSE,
+                EmotionLabel.FEAR,
+            )
             vdir_base = emotion_to_vdir.get(
                 emotion,
                 {"mood": "serious" if flags["contains_factual_claim"] else "curious", "energy": 72, "pace": 0.99, "pauseBeforeMs": 100, "pauseAfterMs": 180, "deliveryNote": "Conversational, clear pacing"},
             )
+            if is_ml_suspense and vdir_base.get("mood") in ("excited", "calm", "curious"):
+                vdir_base = {
+                    "mood": "suspenseful" if role in ("hook", "reveal", "twist") else "serious",
+                    "energy": 78,
+                    "pace": 0.95,
+                    "pauseBeforeMs": 180,
+                    "pauseAfterMs": 240,
+                    "deliveryNote": "Measured, suspenseful storytelling cadence",
+                }
             role_to_purpose = {
                 "hook": "hook",
                 "scientific_explanation": "explanation",

@@ -1,4 +1,4 @@
-import { logApiExchange } from "@/lib/api-logger";
+import { logApiExchange, loggedFetch } from "@/lib/api-logger";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import { readPublicVisualAsBase64 } from "@/lib/asset-store";
 import type { ReferenceImage, VideoScene } from "@/types/studio";
@@ -298,6 +298,51 @@ export async function validateReferenceForScene(
     } catch {
       // try next key
     }
+  }
+
+  // Local ML OpenCLIP pixel-level fallback when external Vision APIs are rate-limited (429/403)
+  const mlBase = getEnvUrl("VIDEO_INTELLIGENCE_API_URL") || "http://127.0.0.1:8001";
+  const mlToken = getEnvVar("VIDEO_INTELLIGENCE_API_TOKEN");
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (mlToken) headers["X-Intelligence-Token"] = mlToken;
+    const mlRes = await loggedFetch("ml_clip_ref", `${mlBase.replace(/\/+$/, "")}/api/v1/rank-candidates`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        scene_id: scene.id,
+        narration: scene.voiceoverText,
+        visual_intent: scene.visualPrompt || scene.voiceoverText,
+        candidates: [
+          {
+            candidate_id: ref.id,
+            provider: "user_reference",
+            url: assetUri,
+            description: `${ref.name} ${scene.visualPrompt || scene.voiceoverText}`.slice(0, 180),
+            image_base64: rawB64,
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (mlRes.ok) {
+      const mlData = (await mlRes.json()) as {
+        selected_visual?: { ml_score?: number; hard_pass?: boolean; reason?: string };
+        ranked_candidates?: Array<{ ml_score?: number; hard_pass?: boolean; reason?: string }>;
+      };
+      const top = mlData.selected_visual || mlData.ranked_candidates?.[0];
+      if (top) {
+        const score = Number(top.ml_score || 0);
+        const approved = Boolean(top.hard_pass) || score >= 22.0;
+        return {
+          approved,
+          evaluated: true,
+          reason: `Local OpenCLIP evaluation (score=${score.toFixed(1)}): ${top.reason || (approved ? "Matched scene semantics" : "Low visual-text alignment")}`,
+        };
+      }
+    }
+  } catch {
+    // local ML fallback unavailable
   }
 
   return { approved: false, evaluated: false, reason: lastReason };
