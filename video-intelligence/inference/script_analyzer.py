@@ -124,13 +124,18 @@ def _extract_subjects_and_action(sentence: str, topic: str, visual_hint: str = "
     tokens = tokenize_semantic(f"{visual_hint} {sentence}".strip())
     visual_tokens = tokenize_semantic(visual_hint) if visual_hint else []
     topic_tokens = tokenize_semantic(topic)
-    picked = [t for t in visual_tokens if t in _SUBJECT_NOUNS]
-    for t in tokens:
-        if t in _SUBJECT_NOUNS and t not in picked:
-            picked.append(t)
+    picked: list[str] = []
     for t in (visual_tokens or tokens):
-        if t not in picked and len(picked) < 3:
+        if t not in picked:
             picked.append(t)
+        if len(picked) >= 3:
+            break
+    if len(picked) < 2:
+        for t in tokens:
+            if t not in picked:
+                picked.append(t)
+            if len(picked) >= 3:
+                break
     if not picked:
         picked = topic_tokens[:2] or ["visual_subject"]
 
@@ -138,7 +143,7 @@ def _extract_subjects_and_action(sentence: str, topic: str, visual_hint: str = "
     secondary = picked[1] if len(picked) > 1 else (topic_tokens[0] if topic_tokens and topic_tokens[0] != primary else None)
 
     verb_match = re.search(
-        r"\b(zooms?|looks?|breaks?|reconstructs?|predicts?|walks?|reaches?|fails?|stops?|disappears?|rotates?|glows?|shows?|fool|trusting|freezes?|vanishes?|travels?|pulls?)\b",
+        r"\b([a-z]{3,}s|[a-z]{3,}ing|[a-z]{3,}ed)\b",
         f"{visual_hint} {sentence}".lower(),
     )
     action = verb_match.group(1) if verb_match else "demonstrates"

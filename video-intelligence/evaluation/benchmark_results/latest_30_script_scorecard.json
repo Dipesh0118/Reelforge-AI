@@ -10,7 +10,7 @@
     "science_explainers",
     "technology_explainers"
   ],
-  "avg_narrative_quality": 63.0,
+  "avg_narrative_quality": 63.33,
   "duration_compliance_rate": 1.0,
   "scripts": [
     {
@@ -22,7 +22,7 @@
         "visual_relevance": 74.0,
         "action_accuracy": 1.0,
         "factual_accuracy": true,
-        "narrative_quality": 63.0,
+        "narrative_quality": 73.0,
         "caption_quality": true,
         "audio_quality": 88.0,
         "render_integrity": true,

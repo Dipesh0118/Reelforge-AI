@@ -376,25 +376,17 @@ async function fetchOpenversePhoto(
 
   const anchor = getTitleAnchorWord(videoTitle);
   const tokens = cleanQ.split(/\s+/).filter(Boolean);
-  // Avoid ultra-generic 1-word queries like "person" -> anchor to core topic noun (e.g. "human brain")
-  if (tokens.length === 1 && ["person", "character", "people", "thing", "object"].includes(tokens[0]) && anchor) {
-    cleanQ = `human ${anchor}`;
-  } else if (tokens.length === 1 && tokens[0] === "brain") {
-    cleanQ = "human brain";
-  } else if (tokens.length === 1 && tokens[0] === "eye") {
-    cleanQ = "human eye";
-  } else if (tokens.length === 1) {
-    const singleExpansions: Record<string, string> = {
-      brain: "human brain anatomy",
-      eye: "human eye iris",
-      code: "software developer computer",
-      schema: "software architecture monitor",
-      workflow: "modern computer workspace",
-      system: "computer screen workspace",
-      memory: "human brain neurons",
-      founder: "business person laptop",
-    };
-    cleanQ = singleExpansions[tokens[0]] || (anchor && anchor !== tokens[0] ? `${tokens[0]} ${anchor}` : cleanQ);
+  // Expand 1-word queries using ML visual plan context (subject/environment/action) or title anchor
+  if (tokens.length === 1) {
+    const mlEnv = toPhotoSearchQuery(scene?.mlDecision?.visual_plan?.environment || "");
+    const mlAction = toPhotoSearchQuery((scene?.mlDecision?.visual_plan?.action || "").replace(/_/g, " "));
+    const contextWord =
+      mlEnv.split(/\s+/).find((w) => w && w !== tokens[0]) ||
+      mlAction.split(/\s+/).find((w) => w && w !== tokens[0]) ||
+      (anchor && anchor !== tokens[0] ? anchor : "");
+    if (contextWord) {
+      cleanQ = `${tokens[0]} ${contextWord}`;
+    }
   }
 
   const queryWords = cleanQ.split(/\s+/).filter((w) => w.length > 2);

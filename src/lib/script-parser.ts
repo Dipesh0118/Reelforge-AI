@@ -359,7 +359,7 @@ export function extractSmartSearchKeywords(
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
-    .filter((w) => w.length > 3 && !KEYWORD_STOP.has(w) && !["forever", "shut", "down", "ways", "stop"].includes(w));
+    .filter((w) => w.length > 3 && !KEYWORD_STOP.has(w));
 
   const picked: string[] = [];
   for (const t of sceneTokens) {
@@ -370,7 +370,7 @@ export function extractSmartSearchKeywords(
     if (picked.length >= 2) break;
     if (!picked.includes(tt)) picked.push(tt);
   }
-  return picked.join(" ") || "futuristic technology city";
+  return picked.join(" ") || headline.toLowerCase().trim() || "visual concept";
 }
 
 /**
@@ -383,12 +383,12 @@ export function extractSceneSubQueries(
   headline: string,
   videoTitle = ""
 ): string[] {
-  const titleTokens = videoTitle
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length > 3 && !KEYWORD_STOP.has(w) && !["forever", "shut", "down", "ways", "stop"].includes(w));
-  const titleAnchor = titleTokens[0] || "";
+  const titleAnchor =
+    videoTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length > 3 && !KEYWORD_STOP.has(w))[0] || "";
 
   const voiceoverSentences = voiceover
     .split(/(?<=[.!?])\s+/)
