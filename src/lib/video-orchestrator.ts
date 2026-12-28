@@ -25,6 +25,7 @@ import { ARCHETYPE_PROFILES, deriveVisualAndPacingFromScript } from "@/lib/scrip
 import { readDb, writeDb } from "@/lib/storage";
 import { buildCompactGenerationPrompt, computeGenerationHash, selectTopKCompactRules } from "@/lib/token-optimizer";
 import { attachWebVisualsToScenesWithAudit } from "@/lib/visual-fetcher";
+import { enforceAndMeasureVisualDiversity } from "@/lib/visual-diversity";
 import { synthesizeProjectVoiceovers } from "@/lib/voiceover-engine";
 import type {
   AssetRecord,
@@ -860,6 +861,15 @@ export async function executeOrchestratedGeneration(
       });
     }
   }
+  const diversityPass = enforceAndMeasureVisualDiversity(mergedScenes);
+  mergedScenes = diversityPass.scenes;
+  if (diversityPass.report.warnings.length > 0) {
+    pushExecLog({
+      stage: "EVALUATING",
+      message: `Visual Diversity Controller (score=${diversityPass.report.diversityScore}/100): ${diversityPass.report.warnings.join(" | ")}`,
+    });
+  }
+
   const projectDraftBase = recalculateSceneTimeline({
     id: projectId,
     title: planTitle,

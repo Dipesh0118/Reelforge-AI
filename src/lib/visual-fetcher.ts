@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { generateSceneKeyframeWithRouter } from "./media-generation-router";
 import type { AssetRightsRecord, VideoScene, VisualCandidate, VisualRankingStatus } from "@/types/studio";
 import { GENERIC_FUNCTION_WORDS } from "./text-normalize";
 import { readPublicVisualAsBase64 } from "@/lib/asset-store";
@@ -130,6 +131,7 @@ interface BatchVisualState {
   openverseBlocked: boolean;
   unsplashBlocked: boolean;
   unsplashFreshCalls: number;
+  aiGenerationsUsed: number;
   deadlineMs: number;
 }
 
@@ -930,6 +932,22 @@ async function fetchOneQueryVisual(
     };
   }
 
+  // Storyboard-first AI keyframe generation when ML explicitly chose GENERATE_IMAGE
+  if (subIdx === 0 && (scene.mlDecision?.op === "GENERATE_IMAGE" || scene.visualStrategy === "generated_image")) {
+    const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState);
+    if (aiHit) {
+      return {
+        url: aiHit.url,
+        keywords: query,
+        source: aiHit.provider,
+        rankingStatus: "ml_approved",
+        motif: subMotif,
+        preferCanvasDiagram: false,
+        rights: aiHit.rights,
+      };
+    }
+  }
+
   // Enforce fast batch budget so generation never stalls for minutes
   if (Date.now() > batchState.deadlineMs) {
     return {
@@ -993,6 +1011,21 @@ async function fetchOneQueryVisual(
       };
     });
     if (!best) {
+      if (subIdx === 0) {
+        const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState);
+        if (aiHit) {
+          return {
+            url: aiHit.url,
+            keywords: query,
+            source: aiHit.provider,
+            rankingStatus: "ml_approved",
+            candidates,
+            motif: subMotif,
+            preferCanvasDiagram: false,
+            rights: aiHit.rights,
+          };
+        }
+      }
       // Every stock candidate failed hard ML/quality gates: do NOT force-accept a rejected photo
       return {
         url: "",
@@ -1048,6 +1081,22 @@ async function fetchOneQueryVisual(
   if (subIdx === 0) {
     const unsplashHit = await fetchUnsplashPhoto(query, usedUrls, batchState, scene);
     if (unsplashHit) return { ...unsplashHit, motif: subMotif, preferCanvasDiagram: false };
+  }
+
+  // If no stock photo matched at all, generate a storyboard-driven AI keyframe before falling back to procedural canvas
+  if (subIdx === 0) {
+    const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState);
+    if (aiHit) {
+      return {
+        url: aiHit.url,
+        keywords: query,
+        source: aiHit.provider,
+        rankingStatus: "ml_approved",
+        motif: subMotif,
+        preferCanvasDiagram: false,
+        rights: aiHit.rights,
+      };
+    }
   }
 
   // Context-matched animated Canvas explainer engine fallback when no photo passes strict matching
@@ -1187,6 +1236,7 @@ export async function attachWebVisualsToScenesWithAudit(
     openverseBlocked: false,
     unsplashBlocked: false,
     unsplashFreshCalls: 0,
+    aiGenerationsUsed: 0,
     deadlineMs: Date.now() + 38000,
   };
   const results: VideoScene[] = [...scenes];
@@ -1230,6 +1280,7 @@ export async function regenerateSingleSceneVisual(
     openverseBlocked: false,
     unsplashBlocked: false,
     unsplashFreshCalls: 0,
+    aiGenerationsUsed: 0,
     deadlineMs: Date.now() + 18000,
   };
   return fetchSingleSceneVisual(scene, usedUrls, videoTitle, true, batchState);
