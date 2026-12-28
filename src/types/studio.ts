@@ -64,7 +64,7 @@ export interface ReferenceImage {
   matchReason?: string;
 }
 
-export type VisualRankingStatus = "ml_approved" | "deterministic_fallback" | "not_evaluated" | "rejected";
+export type VisualRankingStatus = "ml_approved" | "deterministic_fallback" | "not_evaluated" | "rejected" | "failed";
 
 export type VisualStrategy =
   | "stock_photo"

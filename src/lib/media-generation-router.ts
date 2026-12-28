@@ -290,9 +290,11 @@ export async function generateSceneKeyframeWithRouter(
     }
 
     const evalRes = await evaluateGeneratedKeyframe(hit.buf, scene);
-    if (evalRes.evaluated && !evalRes.approved && attempt < 2) {
+    if (!evalRes.evaluated || !evalRes.approved) {
       priorFeedback = evalRes.reason;
-      continue;
+      if (attempt < 2) continue;
+      // Never admit an un-evaluated, timed-out, or rejected keyframe to the timeline
+      return null;
     }
 
     const url = saveGeneratedImageBytes(hit.buf, `${fileKey}_a${attempt}`, "png");
@@ -306,7 +308,7 @@ export async function generateSceneKeyframeWithRouter(
       generationMode: "image_keyframe",
       width: dims?.width || 1024,
       height: dims?.height || 1536,
-      evaluatorApproved: evalRes.evaluated ? evalRes.approved : false,
+      evaluatorApproved: true,
       evaluatorReason: evalRes.reason,
       rights: buildGeneratedRights(provider, fileKey, termsVer),
     };

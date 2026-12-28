@@ -209,16 +209,20 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Gate 1b: Block export if any scene still has an active rejected visual without explicit human override
-    const rejectedVisualScenes = project.scenes.filter(
-      (s) => s.visualRankingStatus === "rejected" && !s.humanApprovedOverride
+    // Gate 1b: Block export if any scene has an active rejected, failed, or un-evaluated visual without explicit human override
+    const unverifiedVisualScenes = project.scenes.filter(
+      (s) =>
+        (s.visualRankingStatus === "rejected" ||
+          s.visualRankingStatus === "not_evaluated" ||
+          s.visualRankingStatus === "failed") &&
+        !s.humanApprovedOverride
     );
-    if (rejectedVisualScenes.length > 0 && !sceneOverrideReason) {
+    if (unverifiedVisualScenes.length > 0 && !sceneOverrideReason) {
       return NextResponse.json(
         {
-          error: `${rejectedVisualScenes.length} scene(s) have a rejected visual (${rejectedVisualScenes.map((s) => `#${s.index + 1}`).join(", ")}). Replace or select an approved candidate before exporting.`,
+          error: `${unverifiedVisualScenes.length} scene(s) have unverified/rejected visuals (${unverifiedVisualScenes.map((s) => `#${s.index + 1}:${s.visualRankingStatus}`).join(", ")}). Evaluate, replace, or explicitly approve before exporting.`,
           blockedByRejectedVisualGate: true,
-          rejectedSceneIndices: rejectedVisualScenes.map((s) => s.index),
+          rejectedSceneIndices: unverifiedVisualScenes.map((s) => s.index),
         },
         { status: 409 }
       );

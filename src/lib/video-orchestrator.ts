@@ -690,8 +690,12 @@ export async function executeOrchestratedGeneration(
               claimCv.requires_human_review &&
               ["CONTRADICTED", "INSUFFICIENT_EVIDENCE", "PARTIALLY_SUPPORTED", "UNVERIFIED"].includes(claimCv.status)
           );
+          const visualBlocksAutoApprove =
+            sc.visualRankingStatus === "not_evaluated" ||
+            sc.visualRankingStatus === "rejected" ||
+            sc.visualRankingStatus === "failed";
 
-          if (finalDecision.op === "APPROVE_SCENE" && !claimBlocksAutoApprove) {
+          if (finalDecision.op === "APPROVE_SCENE" && !claimBlocksAutoApprove && !visualBlocksAutoApprove) {
             approvalStatus = "approved";
             pushExecLog({
               stage: "EVALUATING",
@@ -703,7 +707,7 @@ export async function executeOrchestratedGeneration(
             break;
           }
 
-          if (finalDecision.op === "APPROVE_SCENE" && claimBlocksAutoApprove) {
+          if (finalDecision.op === "APPROVE_SCENE" && (claimBlocksAutoApprove || visualBlocksAutoApprove)) {
             approvalStatus = "awaiting_review";
             anyAwaitingReview = true;
             pushExecLog({
@@ -711,7 +715,9 @@ export async function executeOrchestratedGeneration(
               sceneId: sc.id,
               operation: "HUMAN_REVIEW",
               modelVersion,
-              message: `Scene #${i + 1} held for human review: claim status ${claimCv?.status} (${claimCv?.reasoning || "evidence required"}).`,
+              message: visualBlocksAutoApprove
+                ? `Scene #${i + 1} held for human review: visual status is ${sc.visualRankingStatus} (never auto-approved).`
+                : `Scene #${i + 1} held for human review: claim status ${claimCv?.status} (${claimCv?.reasoning || "evidence required"}).`,
             });
             break;
           }

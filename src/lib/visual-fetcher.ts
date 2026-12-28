@@ -1025,16 +1025,16 @@ async function fetchOneQueryVisual(
     if (!best) {
       if (subIdx === 0) {
         const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState, true);
-        if (aiHit) {
+        if (aiHit && aiHit.evaluatorApproved) {
           return {
             url: aiHit.url,
             keywords: query,
             source: aiHit.provider,
-            rankingStatus: aiHit.evaluatorApproved ? "ml_approved" : "not_evaluated",
+            rankingStatus: "ml_approved",
             candidates,
             mlFeedback: {
-              mlScore: aiHit.evaluatorApproved ? 88 : 50,
-              hardPass: aiHit.evaluatorApproved,
+              mlScore: 88,
+              hardPass: true,
               reason: aiHit.evaluatorReason,
               rejectedCount: candidates.length,
             },
@@ -1104,15 +1104,15 @@ async function fetchOneQueryVisual(
   // If no stock photo matched at all, generate a storyboard-driven AI keyframe before falling back to procedural canvas
   if (subIdx === 0) {
     const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState, true);
-    if (aiHit) {
+    if (aiHit && aiHit.evaluatorApproved) {
       return {
         url: aiHit.url,
         keywords: query,
         source: aiHit.provider,
-        rankingStatus: aiHit.evaluatorApproved ? "ml_approved" : "not_evaluated",
+        rankingStatus: "ml_approved",
         mlFeedback: {
-          mlScore: aiHit.evaluatorApproved ? 88 : 50,
-          hardPass: aiHit.evaluatorApproved,
+          mlScore: 88,
+          hardPass: true,
           reason: aiHit.evaluatorReason,
           rejectedCount: 0,
         },
