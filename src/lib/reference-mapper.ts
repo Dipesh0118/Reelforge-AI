@@ -332,27 +332,36 @@ export async function validateReferenceForScene(
       }),
       signal: AbortSignal.timeout(8000),
     });
-    if (mlRes.ok) {
-      const mlData = (await mlRes.json()) as {
-        selected_visual?: { ml_score?: number; hard_pass?: boolean; reason?: string };
-        ranked_candidates?: Array<{ ml_score?: number; hard_pass?: boolean; reason?: string }>;
-      };
-      const top = mlData.selected_visual || mlData.ranked_candidates?.[0];
-      if (top) {
-        const score = Number(top.ml_score || 0);
-        const approved = Boolean(top.hard_pass) || score >= 22.0;
-        return {
-          approved,
-          evaluated: true,
-          reason: `Local OpenCLIP evaluation (score=${score.toFixed(1)}): ${top.reason || (approved ? "Matched scene semantics" : "Low visual-text alignment")}`,
+      if (mlRes.ok) {
+        const mlData = (await mlRes.json()) as {
+          selected_visual?: {
+            preference_score?: number;
+            passed_hard_gates?: boolean;
+            perception_dimensions?: { relevance?: number; aesthetic_appeal?: number };
+          };
+          candidates?: Array<{
+            preference_score?: number;
+            passed_hard_gates?: boolean;
+            perception_dimensions?: { relevance?: number; aesthetic_appeal?: number };
+          }>;
         };
+        const top = mlData.selected_visual || mlData.candidates?.[0];
+        if (top) {
+          const relScore = Number(top.perception_dimensions?.relevance ?? top.preference_score ?? 0);
+          const prefScore = Number(top.preference_score ?? relScore);
+          const passedGates = Boolean(top.passed_hard_gates);
+          const approved = passedGates || (relScore >= 30.0 && prefScore >= 65.0) || (relScore >= 42.0 && prefScore >= 48.0);
+          return {
+            approved,
+            evaluated: true,
+            reason: `Local ML/OpenCLIP evaluation (relevance=${relScore.toFixed(1)}, preference=${prefScore.toFixed(1)}, gates=${passedGates}): ${approved ? "Matched scene semantics" : "Low visual-text alignment"}`,
+          };
+        }
       }
-    }
     } catch {
       // local ML fallback unavailable
     }
   }
 
   return { approved: false, evaluated: false, reason: lastReason };
-  return { approved: false, evaluated: false, reason: "Reference evaluator timed out or failed; falling back cleanly." };
 }

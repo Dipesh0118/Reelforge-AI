@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "dev:ml": "cd video-intelligence && PYTHONPATH=. .venv/bin/uvicorn api.main:app --host 127.0.0.1 --port 8001",
+    "dev:ml": "cd video-intelligence && PYTHONPATH=. .venv/bin/uvicorn api.main:app --host 127.0.0.1 --port 8001 --reload --reload-dir api --reload-dir decision_engine --reload-dir inference --reload-dir models --reload-dir pretrained --reload-dir feature_extraction --reload-dir semantic",
     "dev:all": "node scripts/dev-all.mjs",
     "stop:all": "lsof -nP -tiTCP:3000 -tiTCP:8001 -sTCP:LISTEN | xargs kill -TERM 2>/dev/null || true; pkill -f 'scripts/dev-all.mjs' 2>/dev/null || true",
     "build": "next build",

@@ -388,7 +388,8 @@ export async function resolveReferenceDataUrlForMl(
   refId?: string | null
 ): Promise<string | undefined> {
   if (!refId) return undefined;
-  return referenceImages.find((r) => r.id === refId)?.dataUrl;
+  const found = referenceImages.find((r) => r.id === refId);
+  return found?.normalizedAssetUrl || found?.dataUrl;
 }
 
 export interface MlCandidateInput {

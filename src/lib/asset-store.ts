@@ -41,7 +41,13 @@ export function verifyMediaOwnership(
         (s.sceneImages || []).some((im) => im.url && candidateUrls.has(im.url.split("?")[0])) ||
         (s.subBeatAssets || []).some((sb) => sb.url && candidateUrls.has(sb.url.split("?")[0]))
     );
-    if (matchesExport || matchesScene) {
+    const matchesRef = (proj.referenceImages || []).some(
+      (r) =>
+        (r.normalizedAssetUrl && candidateUrls.has(r.normalizedAssetUrl.split("?")[0])) ||
+        (r.originalAssetUrl && candidateUrls.has(r.originalAssetUrl.split("?")[0])) ||
+        (r.dataUrl && candidateUrls.has(r.dataUrl.split("?")[0]))
+    );
+    if (matchesExport || matchesScene || matchesRef) {
       return {
         authorized: isOwnerAuthorized(proj.ownerClientId, callerClientId),
         knownOwner: proj.ownerClientId,

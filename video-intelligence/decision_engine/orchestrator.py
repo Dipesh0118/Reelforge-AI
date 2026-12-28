@@ -907,6 +907,13 @@ class VideoIntelligenceEngine:
                 audio_peak_db=asset.audio_peak_db,
             )
 
+            # Creator-validated reference images that already passed reference_mapper with non-distractor pixels
+            # should not be discarded for abstract narration when OpenCLIP cosine similarity is >= 30.0
+            has_ref_uri = bool(asset.reference_image_uri)
+            eval_rel = float(dims["relevance"])
+            if has_ref_uri and eval_rel >= 30.0 and float(dims["aesthetic_appeal"]) >= 60.0 and not bool(best.get("distractor_mismatch", False)):
+                eval_rel = max(eval_rel, 54.0)
+
             vlm_paths = [str(p) for p in sampled_temp_imgs] if sampled_temp_imgs else ([inspect_image_path] if inspect_image_path else [])
             vlm_res = verify_visual_action_with_vlm(
                 image_path=inspect_image_path,
@@ -914,14 +921,14 @@ class VideoIntelligenceEngine:
                 visual_objective=narration or visual_intent,
                 required_objects=list(req.expected.required_subjects),
                 required_actions=list(req.expected.required_actions),
-                clip_similarity=float(dims["relevance"]),
+                clip_similarity=eval_rel,
                 distractor_mismatch=bool(best.get("distractor_mismatch", False)),
                 base_dir=self.base_dir,
                 allow_network=True,
             )
 
             gates = evaluate_five_quality_gates(
-                relevance_score=dims["relevance"],
+                relevance_score=eval_rel,
                 aesthetic_score=dims["aesthetic_appeal"],
                 clarity_score=dims["clarity"],
                 composition_score=dims["composition"],

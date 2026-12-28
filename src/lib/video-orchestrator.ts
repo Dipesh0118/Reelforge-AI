@@ -78,14 +78,14 @@ export interface OrchestratedGenerateOutput {
 
 const VALID_MOTIF_BY_VISUAL_TYPE: Record<string, VideoScene["motif"]> = {
   optical_illusion: "eye_optical_illusion",
-  cinematic_3d: "ai_neural_tech",
-  scientific_visualization: "ai_neural_tech",
+  cinematic_3d: "kinetic_explainer_stage",
+  scientific_visualization: "kinetic_explainer_stage",
   ui_demonstration: "laptop_offline_files",
   documentary: "city_offline_adapt",
   photorealistic: "kinetic_explainer_stage",
   infographic: "stock_bank_freeze",
   motion_typography: "kinetic_explainer_stage",
-  metaphorical_animation: "ai_neural_tech",
+  metaphorical_animation: "kinetic_explainer_stage",
 };
 
 function mapMlEmotionToVoiceMood(emotion: string, fallback: VoiceMood): VoiceMood {
@@ -316,13 +316,22 @@ export async function executeOrchestratedGeneration(
     )
   );
   if (sceneBlockMatches.length > 0) {
-    const existingUrls = new Set(referenceImages.map((r) => r.dataUrl));
+    const urlToRef = new Map<string, ReferenceImage>();
     for (const m of sceneBlockMatches) {
       const sceneNum = Number(m[1]);
       const blockBody = m[2] || "";
       const urlMatch = /(?:Image|Reference)\s+URL\s*:\s*\n?\s*(https?:\/\/\S+)/i.exec(blockBody);
       const url = urlMatch?.[1]?.trim();
-      if (!url || existingUrls.has(url) || referenceImages.length >= 6) continue;
+      if (!url) continue;
+      const existingRef = urlToRef.get(url);
+      if (existingRef) {
+        existingRef.mapping = {
+          mode: "SCENE",
+          sceneIds: Array.from(new Set([...(existingRef.mapping?.sceneIds || []), `scene_${sceneNum}`])),
+        };
+        continue;
+      }
+      if (referenceImages.length >= 6) continue;
       const refId = `ref_inline_${Date.now().toString(36)}_${sceneNum}`;
       try {
         const ing = await callIngestReference({
@@ -331,7 +340,7 @@ export async function executeOrchestratedGeneration(
           sourceUrl: url,
         });
         if (ing.processingStatus === "READY" && ing.normalizedAssetUrl) {
-          referenceImages.push({
+          const newRef: ReferenceImage = {
             id: refId,
             name: `Scene ${sceneNum} URL`,
             mimeType: "image/jpeg",
@@ -341,8 +350,9 @@ export async function executeOrchestratedGeneration(
             processingStatus: "READY",
             contentHash: ing.contentHash,
             mapping: { mode: "SCENE", sceneIds: [`scene_${sceneNum}`] },
-          });
-          existingUrls.add(url);
+          };
+          referenceImages.push(newRef);
+          urlToRef.set(url, newRef);
         }
       } catch {
         // non-fatal; standard pipeline continues
