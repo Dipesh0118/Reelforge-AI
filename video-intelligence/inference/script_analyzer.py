@@ -420,9 +420,11 @@ def segment_script_sentences(
             sim, _ = compute_semantic_similarity(sentences[i - 1], s)
             sim_threshold = 0.20
         same_emotion = emotions[i - 1] == emotions[i]
-        # Keep connected short setup/follow-up or high-similarity same-emotion sentences together
-        should_merge = (buf_words < 12 and buf_words + s_words <= 24) or (
-            sim >= sim_threshold and same_emotion and buf_words + s_words <= 34 and len(buf) < 2
+        # Keep tiny hook fragments (<=4 words), semantically connected follow-ups, or high-similarity same-emotion sentences together
+        should_merge = (
+            (buf_words <= 4 and buf_words + s_words <= 24)
+            or (buf_words < 12 and buf_words + s_words <= 24 and sim >= sim_threshold * 0.78)
+            or (sim >= sim_threshold and same_emotion and buf_words + s_words <= 34 and len(buf) < 2)
         )
         if should_merge:
             buf.append(s)

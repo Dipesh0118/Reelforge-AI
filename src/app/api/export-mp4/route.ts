@@ -490,21 +490,49 @@ export async function POST(req: NextRequest) {
     }
 
     // Persist ONLY export/QA/override metadata atomically onto latest project revision (never overwriting concurrent scene edits)
+    const renderManifest = projectWithTimeline.scenes.map((sc) => {
+      const iden = computeVisualAssetIdentity(sc.generatedImageUrl);
+      return {
+        sceneId: sc.id,
+        sceneIndex: sc.index,
+        finalAssetUrl: sc.generatedImageUrl || null,
+        finalAssetId: iden.assetId,
+        finalAssetHash: iden.assetHash,
+        referenceImageId: sc.referenceImageId || null,
+      };
+    });
+
     const savedProject = await updateProjectAtomic(
       projectId,
-      (latest) => ({
-        ...latest,
-        finalQaReport: finalQa,
-        rightsOverrides: [...(latest.rightsOverrides || []), ...recordedRightsOverrides],
-        overrideAuditLog: [...(latest.overrideAuditLog || []), ...overrideAuditEntries],
-        exportedCount: (latest.exportedCount || 0) + (finalQa && !finalQa.passed && !canOverrideQa ? 0 : 1),
-        executionHistory: [
-          ...(latest.executionHistory || []),
-          ...(repairAttempts.length > 0
-            ? [{ timestamp: new Date().toISOString(), stage: "AUTO_REPAIR_QA", message: `Applied ${repairAttempts.length} automatic repair pass(es): ${repairAttempts.map((r) => r.actions.join("; ")).join(" | ")}` }]
-            : []),
-        ],
-      }),
+      (latest) => {
+        const reconciledRefs = (latest.referenceImages || []).map((ref) => {
+          const refAssetUrl = ref.normalizedAssetUrl || ref.dataUrl;
+          const usedInScenes = renderManifest
+            .filter((m) => m.referenceImageId === ref.id && m.finalAssetUrl === refAssetUrl && m.finalAssetHash)
+            .map((m) => m.sceneId);
+          if (usedInScenes.length > 0) {
+            return { ...ref, processingStatus: "USED" as const, finalSceneIds: usedInScenes };
+          }
+          if (ref.processingStatus === "USED" || ref.processingStatus === "APPROVED") {
+            return { ...ref, processingStatus: "IGNORED" as const, finalSceneIds: [] };
+          }
+          return ref;
+        });
+        return {
+          ...latest,
+          referenceImages: reconciledRefs,
+          finalQaReport: finalQa,
+          rightsOverrides: [...(latest.rightsOverrides || []), ...recordedRightsOverrides],
+          overrideAuditLog: [...(latest.overrideAuditLog || []), ...overrideAuditEntries],
+          exportedCount: (latest.exportedCount || 0) + (finalQa && !finalQa.passed && !canOverrideQa ? 0 : 1),
+          executionHistory: [
+            ...(latest.executionHistory || []),
+            ...(repairAttempts.length > 0
+              ? [{ timestamp: new Date().toISOString(), stage: "AUTO_REPAIR_QA", message: `Applied ${repairAttempts.length} automatic repair pass(es): ${repairAttempts.map((r) => r.actions.join("; ")).join(" | ")}` }]
+              : []),
+          ],
+        };
+      },
       { ownerClientId: clientId }
     );
 
@@ -522,6 +550,7 @@ export async function POST(req: NextRequest) {
           requiredOverrideScope: hasNonOverridableFailure ? undefined : "technical_qa",
           repairAttempts,
           parityReport,
+          renderManifest,
           ...renderOut,
         },
         { status: 422 }
@@ -532,6 +561,7 @@ export async function POST(req: NextRequest) {
       ...renderOut,
       repairAttempts,
       parityReport,
+      renderManifest,
       project: savedProject,
     });
   } catch (err) {

@@ -188,13 +188,37 @@ def ingest_reference_visual(
         orig_path = refs_dir / f"{safe_id}_orig.jpg"
         norm_path = refs_dir / f"{safe_id}_norm.jpg"
 
-        norm_im, norm_method = _normalize_to_9_16(im_rgb, 1080, 1920)
-        sharpness = _laplacian_sharpness(norm_im)
-        if norm_im.size != (1080, 1920) or sharpness < 18.0:
+        import numpy as np
+
+        orig_sharpness = _laplacian_sharpness(im_rgb)
+        orig_tonal_std = float(np.std(np.asarray(im_rgb.convert("L"), dtype=np.float32)))
+        if (orig_sharpness < 12.0 and orig_tonal_std < 8.0) or orig_sharpness < 2.0:
             return {
                 "processingStatus": "REJECTED",
                 "failureReason": (
-                    f"Normalized image failed quality check (size={norm_im.size}, sharpness={sharpness:.1f} < 18.0)."
+                    f"Image failed quality check (sharpness={orig_sharpness:.1f}, tonalStd={orig_tonal_std:.1f})."
+                ),
+                "contentHash": content_hash,
+                "originalDimensions": {"width": orig_w, "height": orig_h},
+                "validationResult": {
+                    "accessible": True,
+                    "validFormat": True,
+                    "validDimensions": True,
+                    "normalized": False,
+                    "relevant": False,
+                    "evaluationApproved": False,
+                },
+            }
+
+        norm_im, norm_method = _normalize_to_9_16(im_rgb, 1080, 1920)
+        sharpness = _laplacian_sharpness(norm_im)
+        tonal_std = float(np.std(np.asarray(norm_im.convert("L"), dtype=np.float32)))
+        is_truly_flat_or_corrupt = (sharpness < 18.0 and tonal_std < 12.0) or sharpness < 5.0
+        if norm_im.size != (1080, 1920) or is_truly_flat_or_corrupt:
+            return {
+                "processingStatus": "REJECTED",
+                "failureReason": (
+                    f"Normalized image failed quality check (size={norm_im.size}, sharpness={sharpness:.1f}, tonalStd={tonal_std:.1f})."
                 ),
                 "contentHash": content_hash,
                 "originalDimensions": {"width": orig_w, "height": orig_h},
@@ -211,6 +235,19 @@ def ingest_reference_visual(
         im_rgb.save(orig_path, format="JPEG", quality=92)
         norm_im.save(norm_path, format="JPEG", quality=92)
 
+        upscale_factor = round(max(1.0, 1080.0 / float(max(1, orig_w)), 1920.0 / float(max(1, orig_h))), 2)
+        upscale_severity = "severe" if min(orig_w, orig_h) < 240 else ("moderate" if min(orig_w, orig_h) < 480 else "none")
+        low_res_warning = (
+            f"Original resolution {orig_w}x{orig_h} is low; upscaled {upscale_factor}x (cannot restore missing fine detail)."
+            if min(orig_w, orig_h) < 480
+            else None
+        )
+        low_sharpness_warning = (
+            f"Soft/smooth visual (laplacian={sharpness:.1f} < 18.0, tonalStd={tonal_std:.1f})."
+            if sharpness < 18.0
+            else None
+        )
+
         return {
             "processingStatus": "READY",
             "contentHash": content_hash,
@@ -219,6 +256,11 @@ def ingest_reference_visual(
             "normalizationMethod": f"{norm_method}_repaired" if repaired else norm_method,
             "repaired": repaired,
             "sharpnessScore": round(sharpness, 2),
+            "tonalStd": round(tonal_std, 2),
+            "upscaleFactor": upscale_factor,
+            "upscaleSeverity": upscale_severity,
+            "lowResolutionWarning": low_res_warning,
+            "lowSharpnessWarning": low_sharpness_warning,
             "originalDimensions": {"width": orig_w, "height": orig_h},
             "normalizedDimensions": {"width": 1080, "height": 1920},
             "validationResult": {
