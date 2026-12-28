@@ -187,6 +187,89 @@ class OpenCLIPEmbeddingProvider:
 
 
 _SINGLETON_PROVIDER: OpenCLIPEmbeddingProvider | None = None
+_TEXT_PROVIDER_LOCK = threading.Lock()
+
+
+class OpenAITextEmbeddingProvider:
+    """Dedicated pretrained sentence-embedding provider (OpenAI text-embedding-3-small) with dynamic dimension."""
+
+    def __init__(self, model_id: str = "text-embedding-3-small") -> None:
+        self.model_id = model_id
+        self.model_version = "v1"
+        self.dimension = 0  # Dynamically set from the model's actual response
+
+    def encode_texts(self, texts: list[str]) -> list[SemanticResult]:
+        import math
+        import httpx
+
+        api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        base_url = os.environ.get("OPENAI_API_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+        if not api_key or not texts:
+            return [
+                SemanticResult(
+                    vector=None,
+                    status=EmbeddingStatus.NOT_EVALUATED,
+                    model_id=self.model_id,
+                    model_version=self.model_version,
+                    dimension=0,
+                    reason="OPENAI_API_KEY not configured",
+                )
+                for _ in texts
+            ]
+        try:
+            resp = httpx.post(
+                f"{base_url}/embeddings",
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+                json={"model": self.model_id, "input": [t[:2000] for t in texts]},
+                timeout=8.0,
+            )
+            if resp.status_code != 200:
+                return [
+                    SemanticResult(
+                        vector=None,
+                        status=EmbeddingStatus.FAILED,
+                        model_id=self.model_id,
+                        model_version=self.model_version,
+                        dimension=0,
+                        reason=f"HTTP {resp.status_code}",
+                    )
+                    for _ in texts
+                ]
+            rows = sorted(resp.json().get("data", []), key=lambda r: int(r.get("index", 0)))
+            out: list[SemanticResult] = []
+            for row in rows:
+                vec = [float(x) for x in row.get("embedding", [])]
+                norm = math.sqrt(sum(x * x for x in vec))
+                if norm > 1e-9:
+                    vec = [round(x / norm, 6) for x in vec]
+                dim = len(vec)
+                if dim > 0:
+                    self.dimension = dim
+                out.append(
+                    SemanticResult(
+                        vector=vec if dim > 0 else None,
+                        status=EmbeddingStatus.MODEL_APPROVED if dim > 0 else EmbeddingStatus.FAILED,
+                        model_id=self.model_id,
+                        model_version=self.model_version,
+                        dimension=dim,
+                    )
+                )
+            return out
+        except Exception as exc:
+            return [
+                SemanticResult(
+                    vector=None,
+                    status=EmbeddingStatus.FAILED,
+                    model_id=self.model_id,
+                    model_version=self.model_version,
+                    dimension=0,
+                    reason=str(exc),
+                )
+                for _ in texts
+            ]
+
+
+_TEXT_SINGLETON: OpenAITextEmbeddingProvider | None = None
 
 
 def get_embedding_provider() -> OpenCLIPEmbeddingProvider:
@@ -194,3 +277,15 @@ def get_embedding_provider() -> OpenCLIPEmbeddingProvider:
     if _SINGLETON_PROVIDER is None:
         _SINGLETON_PROVIDER = OpenCLIPEmbeddingProvider()
     return _SINGLETON_PROVIDER
+
+
+def get_text_embedding_provider() -> OpenAITextEmbeddingProvider | OpenCLIPEmbeddingProvider:
+    """Uses dedicated sentence-embedding model when explicitly enabled & configured, else OpenCLIP."""
+    global _TEXT_SINGLETON
+    backend = os.environ.get("REELFORGE_TEXT_EMBEDDING_BACKEND", "openclip").strip().lower()
+    if backend == "openai" and os.environ.get("OPENAI_API_KEY", "").strip():
+        with _TEXT_PROVIDER_LOCK:
+            if _TEXT_SINGLETON is None:
+                _TEXT_SINGLETON = OpenAITextEmbeddingProvider()
+            return _TEXT_SINGLETON
+    return get_embedding_provider()

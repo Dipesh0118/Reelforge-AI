@@ -87,3 +87,37 @@ def test_script_analyzer_handles_10_unseen_domains_without_dictionaries() -> Non
             assert sc.primary_subject
             assert sc.visual_intent_detail.get("environment")
             assert sc.narrative_purpose
+
+
+def test_negation_preservation_corruption_recovery_and_image_byte_hash(tmp_path: Path) -> None:
+    from feature_extraction.text_features import tokenize_semantic
+    from semantic.config import SemanticConfig
+    from semantic.image_encoder import _image_content_key
+    from semantic.semantic_cache import SemanticCache
+
+    # Negations must not be stripped by stopword preprocessing
+    toks = tokenize_semantic("Not a valid payment, never works without signal")
+    assert "not" in toks
+    assert "never" in toks
+    assert "without" in toks
+
+    # Cache corruption recovery & dynamic dimensions (e.g. 384-d and 1536-d)
+    cfg = SemanticConfig(cache_dir=tmp_path)
+    cache_file = tmp_path / "semantic_embeddings_cache.json"
+    cache_file.write_text("{corrupt_json", encoding="utf-8")
+    sc = SemanticCache(cfg)
+    assert sc.get("missing") is None
+    assert (tmp_path / "semantic_embeddings_cache.corrupt.json").exists()
+    sc.put("k_384", [0.1] * 384, expected_dim=384)
+    sc.put("k_1536", [0.2] * 1536, expected_dim=1536)
+    assert len(sc.get("k_384") or []) == 384
+    assert len(sc.get("k_1536") or []) == 1536
+
+    # Image key depends on actual bytes, not just path
+    img_a = tmp_path / "a.bin"
+    img_b = tmp_path / "b.bin"
+    img_a.write_bytes(b"identical_bytes_123")
+    img_b.write_bytes(b"identical_bytes_123")
+    assert _image_content_key(str(img_a)) == _image_content_key(str(img_b))
+    img_b.write_bytes(b"different_bytes_456")
+    assert _image_content_key(str(img_a)) != _image_content_key(str(img_b))

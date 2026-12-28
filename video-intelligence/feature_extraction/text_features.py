@@ -11,12 +11,14 @@ from semantic.similarity import cosine_similarity
 from semantic.text_encoder import encode_text, encode_texts
 
 _WORD_RX = re.compile(r"[a-z0-9]+")
+_NEGATIONS = frozenset({"not", "no", "never", "neither", "nor", "cannot", "without"})
+_GENERIC_STOP_WORDS = ENGLISH_STOP_WORDS - _NEGATIONS
 
 
 def tokenize_semantic(text: str) -> list[str]:
-    """Generic English tokenization using sklearn's standard ENGLISH_STOP_WORDS (no domain vocabularies)."""
+    """Generic English tokenization preserving negations (no domain vocabularies)."""
     words = _WORD_RX.findall((text or "").lower())
-    return [w for w in words if len(w) > 2 and w not in ENGLISH_STOP_WORDS]
+    return [w for w in words if (len(w) > 2 or w == "no") and w not in _GENERIC_STOP_WORDS]
 
 
 def encode_text_semantic(text: str) -> SemanticResult:

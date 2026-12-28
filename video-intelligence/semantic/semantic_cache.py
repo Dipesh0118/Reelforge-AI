@@ -1,4 +1,4 @@
-"""Thread-safe bounded embedding cache keyed by content, model, version, preprocessing, and dimension."""
+"""Thread-safe bounded embedding cache with dynamic dimension validation and corruption recovery."""
 
 from __future__ import annotations
 
@@ -18,11 +18,19 @@ class SemanticCache:
         self._path: Path = self.config.cache_dir / "semantic_embeddings_cache.json"
         self._loaded = False
 
-    def make_key(self, normalized_input: str, *, modality: str = "text") -> str:
-        raw = (
-            f"{modality}::{normalized_input}::{self.config.model_id}::"
-            f"{self.config.model_version}::{self.config.preprocessing_version}::{self.config.embedding_dim}"
-        )
+    def make_key(
+        self,
+        normalized_input: str,
+        *,
+        modality: str = "text",
+        model_id: str | None = None,
+        model_version: str | None = None,
+        dimension: int | None = None,
+    ) -> str:
+        mid = model_id or self.config.model_id
+        mver = model_version or self.config.model_version
+        dim_tag = str(dimension) if dimension else "auto"
+        raw = f"{modality}::{normalized_input}::{mid}::{mver}::{self.config.preprocessing_version}::{dim_tag}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def _ensure_loaded(self) -> None:
@@ -34,9 +42,16 @@ class SemanticCache:
                 data = json.loads(self._path.read_text("utf-8"))
                 if isinstance(data, dict):
                     for k, v in data.items():
-                        if isinstance(v, list) and len(v) == self.config.embedding_dim:
+                        if isinstance(v, list) and len(v) > 0:
                             self._mem[str(k)] = [float(x) for x in v]
         except Exception:
+            # Corruption recovery: preserve broken file for inspection and reset cleanly
+            try:
+                corrupt_path = self._path.with_suffix(".corrupt.json")
+                if self._path.exists():
+                    self._path.replace(corrupt_path)
+            except Exception:
+                pass
             self._mem = {}
 
     def get(self, key: str) -> list[float] | None:
@@ -45,8 +60,8 @@ class SemanticCache:
             vec = self._mem.get(key)
             return list(vec) if vec is not None else None
 
-    def put(self, key: str, vector: list[float]) -> None:
-        if not vector or len(vector) != self.config.embedding_dim:
+    def put(self, key: str, vector: list[float], *, expected_dim: int | None = None) -> None:
+        if not vector or (expected_dim is not None and len(vector) != expected_dim):
             return
         with self._lock:
             self._ensure_loaded()
