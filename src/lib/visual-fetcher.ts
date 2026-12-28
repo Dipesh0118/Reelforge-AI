@@ -932,15 +932,27 @@ async function fetchOneQueryVisual(
     };
   }
 
-  // Storyboard-first AI keyframe generation when ML explicitly chose GENERATE_IMAGE
-  if (subIdx === 0 && (scene.mlDecision?.op === "GENERATE_IMAGE" || scene.visualStrategy === "generated_image")) {
-    const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState);
-    if (aiHit) {
+  // Storyboard-first AI keyframe generation when ML chose GENERATE_IMAGE or scene is high-priority hook/reveal
+  if (
+    subIdx === 0 &&
+    (scene.mlDecision?.op === "GENERATE_IMAGE" ||
+      scene.visualStrategy === "generated_image" ||
+      scene.beatType === "hook" ||
+      scene.beatType === "reveal")
+  ) {
+    const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState, false);
+    if (aiHit && aiHit.evaluatorApproved) {
       return {
         url: aiHit.url,
         keywords: query,
         source: aiHit.provider,
         rankingStatus: "ml_approved",
+        mlFeedback: {
+          mlScore: 88,
+          hardPass: true,
+          reason: aiHit.evaluatorReason,
+          rejectedCount: 0,
+        },
         motif: subMotif,
         preferCanvasDiagram: false,
         rights: aiHit.rights,
@@ -1012,14 +1024,20 @@ async function fetchOneQueryVisual(
     });
     if (!best) {
       if (subIdx === 0) {
-        const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState);
+        const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState, true);
         if (aiHit) {
           return {
             url: aiHit.url,
             keywords: query,
             source: aiHit.provider,
-            rankingStatus: "ml_approved",
+            rankingStatus: aiHit.evaluatorApproved ? "ml_approved" : "not_evaluated",
             candidates,
+            mlFeedback: {
+              mlScore: aiHit.evaluatorApproved ? 88 : 50,
+              hardPass: aiHit.evaluatorApproved,
+              reason: aiHit.evaluatorReason,
+              rejectedCount: candidates.length,
+            },
             motif: subMotif,
             preferCanvasDiagram: false,
             rights: aiHit.rights,
@@ -1085,13 +1103,19 @@ async function fetchOneQueryVisual(
 
   // If no stock photo matched at all, generate a storyboard-driven AI keyframe before falling back to procedural canvas
   if (subIdx === 0) {
-    const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState);
+    const aiHit = await generateSceneKeyframeWithRouter(scene, fileKey, videoTitle, batchState, true);
     if (aiHit) {
       return {
         url: aiHit.url,
         keywords: query,
         source: aiHit.provider,
-        rankingStatus: "ml_approved",
+        rankingStatus: aiHit.evaluatorApproved ? "ml_approved" : "not_evaluated",
+        mlFeedback: {
+          mlScore: aiHit.evaluatorApproved ? 88 : 50,
+          hardPass: aiHit.evaluatorApproved,
+          reason: aiHit.evaluatorReason,
+          rejectedCount: 0,
+        },
         motif: subMotif,
         preferCanvasDiagram: false,
         rights: aiHit.rights,

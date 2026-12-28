@@ -254,6 +254,8 @@ export interface AssetRightsRecord {
   attributionText: string;
   retrievedAt: string;
   provenance?: "CREATOR_OWNED" | "AI_GENERATED" | "LICENSED_STOCK" | "PUBLIC_DOMAIN" | "UNKNOWN_ORIGIN";
+  licenseStatus?: "VERIFIED" | "UNVERIFIED" | "RESTRICTED" | "NOT_APPLICABLE";
+  providerTermsVersion?: string;
   status: "VERIFIED_COMMERCIAL" | "UNKNOWN_LICENSE" | "NON_COMMERCIAL_RESTRICTED" | "FIRST_PARTY";
 }
 

@@ -89,17 +89,54 @@ def test_script_analyzer_handles_10_unseen_domains_without_dictionaries() -> Non
             assert sc.narrative_purpose
 
 
-def test_negation_preservation_corruption_recovery_and_image_byte_hash(tmp_path: Path) -> None:
+def test_negation_preservation_corruption_recovery_and_image_byte_hash(monkeypatch, tmp_path: Path) -> None:
     from feature_extraction.text_features import tokenize_semantic
     from semantic.config import SemanticConfig
     from semantic.image_encoder import _image_content_key
     from semantic.semantic_cache import SemanticCache
 
-    # Negations must not be stripped by stopword preprocessing
-    toks = tokenize_semantic("Not a valid payment, never works without signal")
-    assert "not" in toks
-    assert "never" in toks
-    assert "without" in toks
+    # Negations must not be stripped by stopword preprocessing across diverse contexts
+    for phrase, expected_neg in [
+        ("Not visible in the mirror", "not"),
+        ("Never happened in reality", "never"),
+        ("Without a person in frame", "without"),
+        ("No network connection available", "no"),
+        ("Cannot remember the event", "cannot"),
+    ]:
+        toks = tokenize_semantic(phrase)
+        assert expected_neg in toks, f"Expected negation '{expected_neg}' preserved in {toks}"
+
+    # Concurrent deduplication failure propagation: Worker B must not hang if Worker A raises
+    import threading
+    from semantic import text_encoder
+    from semantic.interfaces import EmbeddingStatus
+
+    class FailingProvider:
+        model_id = "failing_test"
+        model_version = "v1"
+        dimension = 0
+
+        def encode_texts(self, texts: list[str]):
+            raise RuntimeError("Simulated provider crash")
+
+    monkeypatch.setattr(text_encoder, "get_text_embedding_provider", lambda: FailingProvider())
+    monkeypatch.setattr(text_encoder, "get_embedding_provider", lambda: FailingProvider())
+    results_concurrent: list = []
+
+    def worker():
+        try:
+            results_concurrent.append(text_encoder.encode_texts(["unique concurrent failure phrase 98765"]))
+        except Exception as exc:
+            results_concurrent.append(exc)
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=3.0)
+    t2.join(timeout=3.0)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert len(text_encoder._INFLIGHT) == 0
 
     # Cache corruption recovery & dynamic dimensions (e.g. 384-d and 1536-d)
     cfg = SemanticConfig(cache_dir=tmp_path)
