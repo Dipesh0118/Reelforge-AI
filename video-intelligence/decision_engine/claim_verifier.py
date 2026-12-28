@@ -456,8 +456,8 @@ def verify_scene_claims(
     low = (narration or "").lower()
     ctype = (claim_type or "narrative").lower()
 
-    # Non-factual narrative modes never get falsely blocked
-    if ctype in ("hypothetical", "metaphor", "opinion"):
+    # Non-factual narrative/hypothetical/metaphor modes never trigger external fact-check APIs (zero Crossref calls)
+    if ctype in ("narrative", "hypothetical", "metaphor", "opinion"):
         return {
             "scene_id": scene_id,
             "claim_type": ctype,

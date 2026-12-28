@@ -38,7 +38,12 @@ export function resolveReferenceMappings(
   const sceneToRefId = new Map<number, string>();
   const conflicts: string[] = [];
 
-  for (const ref of references) {
+  const modePriority: Record<string, number> = { BOTH: 0, SCENE: 1, TIMESTAMP: 2, AUTO: 3 };
+  const orderedRefs = [...references].sort(
+    (a, b) => (modePriority[a.mapping?.mode || "AUTO"] ?? 3) - (modePriority[b.mapping?.mode || "AUTO"] ?? 3)
+  );
+
+  for (const ref of orderedRefs) {
     if (ref.processingStatus && INVALID_REF_STATUSES.has(ref.processingStatus)) continue;
     if (!ref.normalizedAssetUrl && !ref.dataUrl) continue;
 
@@ -106,8 +111,15 @@ export async function validateReferenceForScene(
   const b64 = readPublicVisualAsBase64(assetUri);
   const apiKey = getEnvVar("OPENAI_API_KEY");
   const baseUrl = getEnvUrl("OPENAI_API_BASE_URL") || "https://api.openai.com/v1";
+  const geminiKeys = Array.from(
+    new Set(
+      [getEnvVar("GEMINI_API_KEY"), getEnvVar("GEMINI_API_KEY_2"), getEnvVar("GEMINI_API_KEY_3")].filter(
+        (k): k is string => Boolean(k)
+      )
+    )
+  );
 
-  if (!b64 || !apiKey) {
+  if (!b64 || (!apiKey && geminiKeys.length === 0)) {
     return {
       approved: false,
       evaluated: false,
@@ -115,49 +127,20 @@ export async function validateReferenceForScene(
     };
   }
 
-  try {
-    const imgDataUrl = b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}`;
-    const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        temperature: 0.1,
-        max_tokens: 260,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text:
-                  `Evaluate if this user reference image is genuinely relevant and visually suitable for this 9:16 video scene.\n` +
-                  `Narration: "${scene.voiceoverText}"\n` +
-                  `Visual intent: "${scene.visualPrompt}"\n` +
-                  `Assess:\n` +
-                  `1. subjectMatch: does the main subject match the scene?\n` +
-                  `2. actionMatch: does the depicted action/state fit the beat?\n` +
-                  `3. environmentMatch: does the setting/environment fit?\n` +
-                  `4. narrativeMeaningMatch: does it communicate the narration's idea?\n` +
-                  `5. compositionQuality: is it clean, sharp, and free of distracting text/watermarks/bad crop for 9:16?\n` +
-                  `6. contradictions: list any factual, visual, or thematic contradictions (empty array if none).\n` +
-                  `Reply ONLY JSON: {"relevant": true|false, "subjectMatch": true|false, "actionMatch": true|false, "environmentMatch": true|false, "narrativeMeaningMatch": true|false, "compositionQuality": true|false, "contradictions": [], "overallScore": 0-100, "reason": "short explanation"}`,
-              },
-              { type: "image_url", image_url: { url: imgDataUrl, detail: "low" } },
-            ],
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) {
-      return { approved: false, evaluated: false, reason: `Evaluator HTTP ${res.status}` };
-    }
-    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const raw = data.choices?.[0]?.message?.content || "";
+  const evalPrompt =
+    `Evaluate if this user reference image is genuinely relevant and visually suitable for this 9:16 video scene.\n` +
+    `Narration: "${scene.voiceoverText}"\n` +
+    `Visual intent: "${scene.visualPrompt}"\n` +
+    `Assess:\n` +
+    `1. subjectMatch: does the main subject match the scene?\n` +
+    `2. actionMatch: does the depicted action/state fit the beat?\n` +
+    `3. environmentMatch: does the setting/environment fit?\n` +
+    `4. narrativeMeaningMatch: does it communicate the narration's idea?\n` +
+    `5. compositionQuality: is it clean, sharp, and free of distracting text/watermarks/bad crop for 9:16?\n` +
+    `6. contradictions: list any factual, visual, or thematic contradictions (empty array if none).\n` +
+    `Reply ONLY JSON: {"relevant": true|false, "subjectMatch": true|false, "actionMatch": true|false, "environmentMatch": true|false, "narrativeMeaningMatch": true|false, "compositionQuality": true|false, "contradictions": [], "overallScore": 0-100, "reason": "short explanation"}`;
+
+  const parseEvalJson = (raw: string) => {
     const s = raw.indexOf("{");
     const e = raw.lastIndexOf("}");
     if (s >= 0 && e > s) {
@@ -190,8 +173,87 @@ export async function validateReferenceForScene(
         reason: `${String(parsed.reason || (approved ? "Relevant to scene" : "Reference does not match scene requirements"))}${contradictionNote}`,
       };
     }
-  } catch {
-    // isolated failure
+    return null;
+  };
+
+  let lastReason = "Reference relevance evaluator unavailable";
+
+  if (apiKey) {
+    try {
+      const imgDataUrl = b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}`;
+      const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          temperature: 0.1,
+          max_tokens: 260,
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: evalPrompt },
+                { type: "image_url", image_url: { url: imgDataUrl, detail: "low" } },
+              ],
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const parsed = parseEvalJson(data.choices?.[0]?.message?.content || "");
+        if (parsed) return parsed;
+      } else {
+        lastReason = `Evaluator HTTP ${res.status}`;
+      }
+    } catch {
+      lastReason = "OpenAI Vision request failed";
+    }
   }
+
+  // Fallback to Gemini Vision multi-key pool when OpenAI Vision is rate-limited or unavailable
+  const rawB64 = b64.includes(",") ? b64.split(",", 2)[1] : b64;
+  const geminiBase = getEnvUrl("GEMINI_API_BASE_URL") || "https://generativelanguage.googleapis.com/v1beta/models";
+  for (const gKey of geminiKeys) {
+    try {
+      const gRes = await fetch(`${geminiBase.replace(/\/+$/, "")}/gemini-flash-latest:generateContent`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": gKey,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: evalPrompt },
+                { inlineData: { mimeType: "image/jpeg", data: rawB64 } },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 260 },
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (gRes.ok) {
+        const gData = (await gRes.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const rawText = gData.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const parsed = parseEvalJson(rawText);
+        if (parsed) return parsed;
+      } else {
+        lastReason = `Gemini Vision HTTP ${gRes.status}`;
+      }
+    } catch {
+      // try next key
+    }
+  }
+
+  return { approved: false, evaluated: false, reason: lastReason };
   return { approved: false, evaluated: false, reason: "Reference evaluator timed out or failed; falling back cleanly." };
 }

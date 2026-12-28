@@ -39,9 +39,13 @@ _PROVIDER_SEMAPHORES: dict[str, threading.Semaphore] = {
     "nasa": threading.Semaphore(2),
     "noaa": threading.Semaphore(2),
     "pubmed": threading.Semaphore(2),
-    "crossref": threading.Semaphore(2),
+    "crossref": threading.Semaphore(1),
     "gemini": threading.Semaphore(2),
 }
+
+_CROSSREF_RATE_LOCK = threading.Lock()
+_CROSSREF_LAST_CALL_TS = 0.0
+_CROSSREF_COOLDOWN_UNTIL = 0.0
 
 DEFAULT_CACHE_TTL_SEC = 86400.0  # 24h
 
@@ -727,15 +731,35 @@ def search_pubmed(query: str, *, client: httpx.Client | None = None, limit: int 
 
 
 def search_crossref(query: str, *, client: httpx.Client | None = None, limit: int = 2) -> list[dict[str, Any]]:
+    global _CROSSREF_LAST_CALL_TS, _CROSSREF_COOLDOWN_UNTIL
     base_url = get_env_url("CROSSREF_API_BASE_URL")
     if not base_url or not query.strip():
         return []
     cache_key = f"crossref:{query.strip().lower()}:{limit}"
 
     def _fetch() -> list[dict[str, Any]]:
+        global _CROSSREF_LAST_CALL_TS, _CROSSREF_COOLDOWN_UNTIL
+        mailto = os.environ.get("CROSSREF_MAILTO", "").strip()
+        min_interval = 0.35 if mailto else 1.05
+        with _CROSSREF_RATE_LOCK:
+            now = time.monotonic()
+            if now < _CROSSREF_COOLDOWN_UNTIL:
+                return []
+            wait_sec = (_CROSSREF_LAST_CALL_TS + min_interval) - now
+            if wait_sec > 0:
+                time.sleep(wait_sec)
+            _CROSSREF_LAST_CALL_TS = time.monotonic()
+
+        params: dict[str, Any] = {"query": query.strip(), "rows": limit}
+        if mailto:
+            params["mailto"] = mailto
         resp, _ = request_with_backoff(
-            "GET", base_url, params={"query": query.strip(), "rows": limit}, provider="crossref", client=client
+            "GET", base_url, params=params, provider="crossref", client=client
         )
+        if resp is not None and resp.status_code == 429:
+            with _CROSSREF_RATE_LOCK:
+                _CROSSREF_COOLDOWN_UNTIL = time.monotonic() + 30.0
+            return []
         if resp is None or resp.status_code >= 400:
             return []
         try:

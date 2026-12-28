@@ -324,17 +324,29 @@ def segment_script_sentences(
     m5: EmotionClassifier | None = None,
     allow_gemini: bool = True,
 ) -> list[dict[str, Any]]:
-    """Supports structured markdown scripts (## SCENE N, ### Scene 1 (0-7 sec), **Visual:**, End with text) OR raw prose."""
+    """Supports structured markdown scripts (## SCENE N, Scene 1 (0-7 sec), **Visual:**, End with text) OR raw prose."""
+    # Clean embedded passage wrapper noise, markdown citation links, and Reference URL lines
+    cleaned_input = re.sub(r"^\s*\[[^\]]+\]\(https?://[^)]+\)\s*$", "", raw_script, flags=re.MULTILINE)
+    cleaned_input = re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", cleaned_input)
+    cleaned_input = re.sub(r"(?im)^\s*Reference\s+URL\s*:\s*\n?\s*https?://\S+\s*$", "", cleaned_input)
+    cleaned_input = re.sub(r"(?im)^\s*https?://\S+\s*$", "", cleaned_input)
+    cleaned_input = re.sub(
+        r"\n\s*(?:#{1,3}\s*)?(?:Mapping\s+instructions|What\s+you\s+should\s+verify|One\s+important\s+note:)[\s\S]*$",
+        "",
+        cleaned_input,
+        flags=re.IGNORECASE,
+    )
+
     scene_blocks = re.findall(
-        r"(?:^|\n)\s*#{1,3}\s*(?:\*{1,2})?((?:SCENE\s+\d+|FINAL\s+SCENE)[^\n]*)\n([\s\S]*?)(?=(?:\n\s*#{1,3}\s*(?:\*{1,2})?(?:SCENE\s+\d+|FINAL\s+SCENE|EDITING|Production\s+Instructions?|Production\s+Notes?|Voiceover|Editing)|\Z))",
-        raw_script,
+        r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:\*{1,2})?((?:SCENE\s+\d+|FINAL\s+SCENE)[^\n]*)\n([\s\S]*?)(?=(?:\n\s*(?:#{1,3}\s*)?(?:\*{1,2})?(?:SCENE\s+\d+|FINAL\s+SCENE|EDITING|Production\s+Instructions?|Production\s+Notes?|Mapping\s+instructions|What\s+you\s+should\s+verify|Voiceover|Editing)|\Z))",
+        cleaned_input,
         flags=re.IGNORECASE,
     )
     if scene_blocks:
         parsed: list[dict[str, Any]] = []
         for header, body in scene_blocks:
             vo_m = re.search(
-                r"\*{0,2}Voiceover[^:\n]*:?\*{0,2}\s*\n*\s*([\s\S]*?)(?=(?:\n\s*\*{0,2}(?:Visual(?:s|\s+direction)?|Animation(?:\s+direction)?|On-screen text|End(?:\s+with)?\s*text|Sound(?:\s+effects)?|Time|Production\s+Instructions?)[^:\n]*:?|\n\s*###|\Z))",
+                r"\*{0,2}Voiceover[^:\n]*:?\*{0,2}\s*\n*\s*([\s\S]*?)(?=(?:\n\s*\*{0,2}(?:Visual(?:s|\s+direction)?|Animation(?:\s+direction)?|Reference\s+URL|On-screen text|End(?:\s+with)?\s*text|Sound(?:\s+effects)?|Time|Production\s+Instructions?)[^:\n]*:?|\n\s*###|\Z))",
                 body,
                 flags=re.I,
             )
