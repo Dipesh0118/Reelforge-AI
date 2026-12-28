@@ -35,7 +35,26 @@ export function registerJobChildProcess(jobId: string | undefined, child: ChildP
   return cleanup;
 }
 
-export function killJobProcesses(jobId: string): { aborted: number; killed: number } {
+function waitForChildExit(ch: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (ch.exitCode !== null || ch.signalCode !== null) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const done = (exited: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ch.removeListener("exit", onExit);
+      ch.removeListener("close", onExit);
+      resolve(exited);
+    };
+    const onExit = () => done(true);
+    const timer = setTimeout(() => done(ch.exitCode !== null || ch.signalCode !== null), timeoutMs);
+    ch.once("exit", onExit);
+    ch.once("close", onExit);
+  });
+}
+
+export async function killJobProcesses(jobId: string): Promise<{ aborted: number; killed: number }> {
   let aborted = 0;
   let killed = 0;
   const ctrls = activeControllers.get(jobId);
@@ -52,28 +71,29 @@ export function killJobProcesses(jobId: string): { aborted: number; killed: numb
   }
   const children = activeChildren.get(jobId);
   if (children) {
-    for (const ch of children) {
-      try {
-        const isAlive = ch.exitCode === null && ch.signalCode === null;
-        if (isAlive) {
-          ch.kill("SIGTERM");
-          const timer = setTimeout(() => {
-            try {
-              if (ch.exitCode === null && ch.signalCode === null) {
-                ch.kill("SIGKILL");
-              }
-            } catch {
-              // ignore
+    const childList = Array.from(children);
+    await Promise.all(
+      childList.map(async (ch) => {
+        try {
+          if (ch.exitCode === null && ch.signalCode === null) {
+            ch.kill("SIGTERM");
+            const exitedGracefully = await waitForChildExit(ch, 800);
+            if (!exitedGracefully && ch.exitCode === null && ch.signalCode === null) {
+              ch.kill("SIGKILL");
+              await waitForChildExit(ch, 2000);
             }
-          }, 800);
-          ch.once("exit", () => clearTimeout(timer));
-          killed += 1;
+            killed += 1;
+          }
+        } catch {
+          // ignore
+        } finally {
+          children.delete(ch);
         }
-      } catch {
-        // ignore
-      }
+      })
+    );
+    if (children.size === 0) {
+      activeChildren.delete(jobId);
     }
-    activeChildren.delete(jobId);
   }
   return { aborted, killed };
 }
@@ -208,12 +228,12 @@ export function appendJobLog(
   });
 }
 
-export function cancelJob(jobId: string): GenerationJobRecord | null {
+export async function cancelJob(jobId: string): Promise<GenerationJobRecord | null> {
   const cur = getJobRecord(jobId);
   if (!cur) return null;
   if (cur.status === "COMPLETED" || cur.status === "CANCELLED") return cur;
   const dequeued = cancelQueuedResourceWaiter(jobId);
-  const { aborted, killed } = killJobProcesses(jobId);
+  const { aborted, killed } = await killJobProcesses(jobId);
   const mlUrl = getEnvUrl("VIDEO_INTELLIGENCE_API_URL");
   const mlToken = (getEnvVar("VIDEO_INTELLIGENCE_API_TOKEN") || "").trim();
   if (mlUrl && mlToken) {

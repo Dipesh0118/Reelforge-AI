@@ -451,13 +451,25 @@ export async function updateProjectAtomic(
 
 function sanitizeMissingLocalAssets(project: VideoProject): { project: VideoProject; missingAssets: string[] } {
   const publicDir = path.join(process.cwd(), "public");
+  const privateMediaDir = path.join(process.cwd(), "data", "private_media");
   const missingAssets: string[] = [];
   const existsLocal = (maybeUrl: string | null | undefined): boolean => {
     if (!maybeUrl) return true;
     const clean = maybeUrl.split("?")[0];
+    if (clean.startsWith("/api/media/")) {
+      const sub = clean.replace(/^\/+api\/media\//, "");
+      if (fs.existsSync(path.join(privateMediaDir, sub)) || fs.existsSync(path.join(publicDir, "generated", sub))) {
+        return true;
+      }
+      missingAssets.push(clean);
+      return false;
+    }
     if (!clean.startsWith("/generated/") && !clean.startsWith("/uploads/")) return true;
+    const sub = clean.replace(/^\/+generated\//, "");
     const full = path.join(publicDir, clean.replace(/^\/+/, ""));
-    if (fs.existsSync(full)) return true;
+    if (fs.existsSync(full) || (clean.startsWith("/generated/") && fs.existsSync(path.join(privateMediaDir, sub)))) {
+      return true;
+    }
     missingAssets.push(clean);
     return false;
   };
@@ -494,78 +506,78 @@ export interface RestoreVersionResult {
   preservedLockedSceneIds: string[];
 }
 
-export function restoreProjectVersion(
+export async function restoreProjectVersion(
   projectId: string,
   versionId: string,
   ownerClientId?: string,
-  options?: { preserveCurrentLocks?: boolean }
-): RestoreVersionResult | null {
+  options?: { preserveCurrentLocks?: boolean; expectedRevision?: number; expectedUpdatedAt?: string }
+): Promise<RestoreVersionResult | null> {
   ensureDirs();
   const safePid = sanitizeId(projectId);
   const snapPath = path.join(VERSIONS_DIR, safePid, `${sanitizeId(versionId)}.json`);
-  const curPath = path.join(PROJECTS_DIR, `${safePid}.json`);
   if (!fs.existsSync(snapPath)) return null;
-  try {
-    const snap = JSON.parse(fs.readFileSync(snapPath, "utf-8")) as ProjectVersionSnapshot;
-    const defaultLocalOwner = (getEnvVar("STUDIO_CLIENT_ID") || "").trim() || undefined;
-    if (!snap.ownerClientId && defaultLocalOwner) {
-      snap.ownerClientId = defaultLocalOwner;
-      atomicWriteJson(snapPath, snap);
-    }
-    if (!isOwnerAuthorized(snap.ownerClientId, ownerClientId)) return null;
 
-    let currentProj: VideoProject | null = null;
-    let preRollbackVersionId: string | undefined;
-    if (fs.existsSync(curPath)) {
-      try {
-        currentProj = JSON.parse(fs.readFileSync(curPath, "utf-8")) as VideoProject;
-        if (!isOwnerAuthorized(currentProj.ownerClientId, ownerClientId)) return null;
-        // Challenge D: Rollback preserves current state as a new pre-rollback snapshot instead of destroying history
-        const preSnap = saveProjectVersion(currentProj, `Pre-rollback snapshot before restoring ${versionId}`);
-        preRollbackVersionId = preSnap.versionId;
-      } catch {
-        currentProj = null;
-      }
-    }
-
-    const preserveCurrentLocks = options?.preserveCurrentLocks ?? true;
-    const preservedLockedSceneIds: string[] = [];
-    const currentById = new Map((currentProj?.scenes || []).map((s) => [s.id, s]));
-
-    const rawRestoredScenes = (snap.project.scenes || []).map((sc) => {
-      const liveMatch = currentById.get(sc.id);
-      if (preserveCurrentLocks && liveMatch?.lockedByUser) {
-        preservedLockedSceneIds.push(sc.id);
-        return { ...JSON.parse(JSON.stringify(liveMatch)), lockedByUser: true };
-      }
-      if (sc.lockedByUser) {
-        preservedLockedSceneIds.push(sc.id);
-      }
-      return sc;
-    });
-
-    const mergedRaw: VideoProject = {
-      ...snap.project,
-      scenes: rawRestoredScenes,
-      revision: (currentProj?.revision || 0) + 1,
-      updatedAt: new Date().toISOString(),
-      versionTag: versionId,
-    };
-
-    const { project: sanitized, missingAssets } = sanitizeMissingLocalAssets(mergedRaw);
-    atomicWriteJson(curPath, sanitized);
-    const restoredSnap = saveProjectVersion(sanitized, `Restored from ${versionId} (${snap.label})`);
-    reconcileProjectsStartup();
-    return {
-      project: sanitized,
-      preRollbackVersionId,
-      restoredVersionId: restoredSnap.versionId,
-      missingAssets,
-      preservedLockedSceneIds: Array.from(new Set(preservedLockedSceneIds)),
-    };
-  } catch {
-    return null;
+  const snap = JSON.parse(fs.readFileSync(snapPath, "utf-8")) as ProjectVersionSnapshot;
+  const defaultLocalOwner = (getEnvVar("STUDIO_CLIENT_ID") || "").trim() || undefined;
+  if (!snap.ownerClientId && defaultLocalOwner) {
+    snap.ownerClientId = defaultLocalOwner;
+    atomicWriteJson(snapPath, snap);
   }
+  if (!isOwnerAuthorized(snap.ownerClientId, ownerClientId)) return null;
+
+  let preRollbackVersionId: string | undefined;
+  let missingAssets: string[] = [];
+  const preservedLockedSceneIds: string[] = [];
+  const preserveCurrentLocks = options?.preserveCurrentLocks ?? true;
+
+  const restoredProject = await updateProjectAtomic(
+    projectId,
+    (currentProj) => {
+      if (!isOwnerAuthorized(currentProj.ownerClientId, ownerClientId)) {
+        throw new Error("Forbidden: project belongs to another client.");
+      }
+      // Challenge D: Rollback preserves current state as a new pre-rollback snapshot instead of destroying history
+      const preSnap = saveProjectVersion(currentProj, `Pre-rollback snapshot before restoring ${versionId}`);
+      preRollbackVersionId = preSnap.versionId;
+
+      const currentById = new Map((currentProj.scenes || []).map((s) => [s.id, s]));
+      const rawRestoredScenes = (snap.project.scenes || []).map((sc) => {
+        const liveMatch = currentById.get(sc.id);
+        if (preserveCurrentLocks && liveMatch?.lockedByUser) {
+          preservedLockedSceneIds.push(sc.id);
+          return { ...JSON.parse(JSON.stringify(liveMatch)), lockedByUser: true };
+        }
+        if (sc.lockedByUser) {
+          preservedLockedSceneIds.push(sc.id);
+        }
+        return sc;
+      });
+
+      const mergedRaw: VideoProject = {
+        ...snap.project,
+        ownerClientId: currentProj.ownerClientId || snap.ownerClientId,
+        scenes: rawRestoredScenes,
+        versionTag: versionId,
+      };
+      const san = sanitizeMissingLocalAssets(mergedRaw);
+      missingAssets = san.missingAssets;
+      return san.project;
+    },
+    {
+      ownerClientId,
+      expectedRevision: options?.expectedRevision,
+      expectedUpdatedAt: options?.expectedUpdatedAt,
+    }
+  );
+
+  const restoredSnap = saveProjectVersion(restoredProject, `Restored from ${versionId} (${snap.label})`);
+  return {
+    project: restoredProject,
+    preRollbackVersionId,
+    restoredVersionId: restoredSnap.versionId,
+    missingAssets,
+    preservedLockedSceneIds: Array.from(new Set(preservedLockedSceneIds)),
+  };
 }
 
 export interface ProjectVersionDiff {

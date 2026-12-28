@@ -16,8 +16,9 @@ const execFileAsync = promisify(execFile);
 async function renderMp4LocallyViaVenv(project: Record<string, unknown>, projectId: string) {
   const intelDir = path.join(process.cwd(), "video-intelligence");
   const pyExe = path.join(intelDir, ".venv", "bin", "python");
-  const outRel = `/generated/exports/${projectId}.mp4`;
-  const outAbs = path.join(process.cwd(), "public", "generated", "exports", `${projectId}.mp4`);
+  const outRel = `/api/media/exports/${projectId}.mp4`;
+  const outAbs = path.join(process.cwd(), "data", "private_media", "exports", `${projectId}.mp4`);
+  fs.mkdirSync(path.dirname(outAbs), { recursive: true });
   const tmpProjPath = path.join(process.cwd(), "data", "cache", `render_tmp_${projectId}.json`);
   fs.mkdirSync(path.dirname(tmpProjPath), { recursive: true });
   fs.writeFileSync(tmpProjPath, JSON.stringify(project), "utf-8");
@@ -208,20 +209,32 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Gate 2: Fail-closed Asset Rights & Copyright Compliance Gate across ALL used assets (provenance-based, never URL-prefix-based)
+    // Gate 2: Fail-closed Asset Rights & Copyright Compliance Gate across ALL used assets (verified provenance only, never descriptive source labels alone)
     const creatorRefDataUrls = new Set((project.referenceImages || []).map((r) => r.dataUrl).filter(Boolean));
+    const creatorRefIds = new Set((project.referenceImages || []).map((r) => r.id).filter(Boolean));
     const hasClearedProvenance = (
       rights: { provenance?: string; status?: string; commercialAllowed?: boolean } | undefined,
       source: string | undefined,
-      url: string | null | undefined
+      url: string | null | undefined,
+      sceneRefId?: string | null,
+      isTrustedInternalCanvas?: boolean
     ): boolean => {
       if (rights) {
         if (rights.provenance === "CREATOR_OWNED" || rights.status === "FIRST_PARTY") return true;
         if (rights.commercialAllowed && rights.status === "VERIFIED_COMMERCIAL") return true;
         return false;
       }
-      if (source === "canvas_diagram" || source === "procedural_canvas" || source === "user_reference") return true;
+      // Creator reference assets must be verified against registered project.referenceImages (never by source label alone)
       if (url && creatorRefDataUrls.has(url)) return true;
+      if (sceneRefId && creatorRefIds.has(sceneRefId) && (!url || url.startsWith("data:image/"))) return true;
+      // Internal procedural canvas visuals are only trusted when no external URL is attached
+      if (
+        isTrustedInternalCanvas &&
+        (source === "canvas_diagram" || source === "procedural_canvas" || source === "animated_explainer_canvas") &&
+        (!url || url.startsWith("data:image/"))
+      ) {
+        return true;
+      }
       return false;
     };
 
@@ -250,7 +263,7 @@ export async function POST(req: NextRequest) {
     for (const scene of project.scenes) {
       const imgs = scene.sceneImages || [];
       for (const img of imgs) {
-        if (!hasClearedProvenance(img.rights, img.source, img.url)) {
+        if (!hasClearedProvenance(img.rights, img.source, img.url, scene.referenceImageId, Boolean(scene.preferCanvasDiagram || img.preferCanvasDiagram))) {
           recordViolation({
             sceneIndex: scene.index,
             assetId: img.rights?.assetId || img.url || `scene_${scene.index}_img`,
@@ -263,7 +276,7 @@ export async function POST(req: NextRequest) {
       }
       if (scene.generatedImageUrl) {
         const matchedImg = imgs.find((i) => i.url === scene.generatedImageUrl);
-        if (!hasClearedProvenance(matchedImg?.rights, matchedImg?.source, scene.generatedImageUrl)) {
+        if (!hasClearedProvenance(matchedImg?.rights, matchedImg?.source, scene.generatedImageUrl, scene.referenceImageId, Boolean(scene.preferCanvasDiagram))) {
           recordViolation({
             sceneIndex: scene.index,
             assetId: matchedImg?.rights?.assetId || scene.generatedImageUrl,
@@ -277,7 +290,7 @@ export async function POST(req: NextRequest) {
       for (const sub of scene.subBeatAssets || []) {
         if (sub.url) {
           const matchedSub = imgs.find((i) => i.url === sub.url);
-          if (!hasClearedProvenance(matchedSub?.rights, sub.source || matchedSub?.source, sub.url)) {
+          if (!hasClearedProvenance(matchedSub?.rights, sub.source || matchedSub?.source, sub.url, scene.referenceImageId, Boolean(scene.preferCanvasDiagram))) {
             recordViolation({
               sceneIndex: scene.index,
               assetId: matchedSub?.rights?.assetId || sub.url,
@@ -362,11 +375,11 @@ export async function POST(req: NextRequest) {
         // Preserve the failed render artifact & stop if exact same failure signature repeats across retries
         const curSignature = (finalQa.hardFailures || []).map((f) => f.code).sort().join(",");
         let archivedRel: string | undefined;
-        const srcMp4 = path.join(process.cwd(), "public", "generated", "exports", `${projectId}.mp4`);
+        const srcMp4 = path.join(process.cwd(), "data", "private_media", "exports", `${projectId}.mp4`);
         if (fs.existsSync(srcMp4)) {
-          archivedRel = `/generated/exports/${projectId}_failed_pass${pass + 1}.mp4`;
+          archivedRel = `/api/media/exports/${projectId}_failed_pass${pass + 1}.mp4`;
           try {
-            fs.copyFileSync(srcMp4, path.join(process.cwd(), "public", archivedRel.slice(1)));
+            fs.copyFileSync(srcMp4, path.join(process.cwd(), "data", "private_media", "exports", `${projectId}_failed_pass${pass + 1}.mp4`));
           } catch {
             archivedRel = undefined;
           }

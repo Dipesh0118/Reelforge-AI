@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit, requireAuth } from "@/lib/auth";
 import {
   appendJobLog,
+  findJobByIdempotencyKey,
   getJobRecord,
   registerJobAbortController,
   saveJobRecord,
@@ -14,9 +15,10 @@ import {
 } from "@/lib/video-orchestrator";
 
 /**
- * Compatibility endpoint unified with the authoritative `/api/jobs` orchestration pipeline.
- * Always creates a persistent job record, acquires the resource scheduler slot, registers an AbortController,
- * propagates `ownerClientId`, and uses SHA-256 reference-image content hashes.
+ * Compatibility endpoint unified with `/api/jobs`.
+ * By default returns immediately (HTTP 202) with `{ job, jobId, deduplicated }` so callers can poll
+ * `/api/jobs/[jobId]` or cancel via `PATCH /api/jobs/[jobId]` while generation is running.
+ * Pass `sync: true` only for explicit synchronous callers.
  */
 export async function POST(req: NextRequest) {
   const { response, clientId } = requireAuth(req);
@@ -26,22 +28,29 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
 
   try {
-    const body = (await req.json()) as OrchestratedGenerateParams;
+    const body = (await req.json()) as OrchestratedGenerateParams & { sync?: boolean };
     const ideaOrScript = (body.ideaOrScript || "").trim();
     if (!ideaOrScript) {
       return NextResponse.json({ error: "Please enter an idea or script." }, { status: 400 });
     }
 
     const voiceSpeed = Math.max(0.88, Math.min(1.12, Number(body.voiceSpeed) || 1.0));
-    const jobId = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const now = new Date().toISOString();
     const idempotencyKey = computeOrchestrationIdempotencyKey({
       ...body,
       voiceSpeed,
       ownerClientId: clientId,
     });
 
-    saveJobRecord({
+    if (!body.forceFresh && !body.sync) {
+      const existing = findJobByIdempotencyKey(idempotencyKey);
+      if (existing) {
+        return NextResponse.json({ job: existing, jobId: existing.jobId, deduplicated: true });
+      }
+    }
+
+    const jobId = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const now = new Date().toISOString();
+    const initialJob = saveJobRecord({
       jobId,
       idempotencyKey,
       ownerClientId: clientId,
@@ -59,7 +68,7 @@ export async function POST(req: NextRequest) {
         {
           timestamp: now,
           stage: "PENDING",
-          message: "Orchestration job created via /api/generate compatibility wrapper.",
+          message: "Orchestration job created via /api/generate.",
         },
       ],
       createdAt: now,
@@ -69,39 +78,47 @@ export async function POST(req: NextRequest) {
     const jobAbortController = new AbortController();
     const unregisterAbort = registerJobAbortController(jobId, jobAbortController);
 
-    try {
-      const orchestrated = await withResourceSlot(
-        "job",
-        () =>
-          executeOrchestratedGeneration({
-            ...body,
-            voiceSpeed,
-            jobId,
-            ownerClientId: clientId,
-            signal: jobAbortController.signal,
-          }),
-        {
-          label: jobId,
+    const runPromise = withResourceSlot(
+      "job",
+      () =>
+        executeOrchestratedGeneration({
+          ...body,
+          voiceSpeed,
+          jobId,
+          ownerClientId: clientId,
           signal: jobAbortController.signal,
-          isCancelled: () => getJobRecord(jobId)?.status === "CANCELLED",
-        }
-      );
+        }),
+      {
+        label: jobId,
+        signal: jobAbortController.signal,
+        isCancelled: () => getJobRecord(jobId)?.status === "CANCELLED",
+      }
+    )
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : "Orchestration failed";
+        appendJobLog(
+          jobId,
+          { stage: msg.toLowerCase().includes("cancel") ? "CANCELLED" : "FAILED", message: msg },
+          {
+            status: msg.toLowerCase().includes("cancel") ? "CANCELLED" : "FAILED",
+            error: msg,
+            currentStep: msg.toLowerCase().includes("cancel") ? "Cancelled" : "Failed",
+          }
+        );
+        throw err;
+      })
+      .finally(() => {
+        unregisterAbort();
+      });
+
+    if (body.sync) {
+      const orchestrated = await runPromise;
       return NextResponse.json({ ...orchestrated, jobId });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Orchestration failed";
-      appendJobLog(
-        jobId,
-        { stage: msg.toLowerCase().includes("cancel") ? "CANCELLED" : "FAILED", message: msg },
-        {
-          status: msg.toLowerCase().includes("cancel") ? "CANCELLED" : "FAILED",
-          error: msg,
-          currentStep: msg.toLowerCase().includes("cancel") ? "Cancelled" : "Failed",
-        }
-      );
-      throw err;
-    } finally {
-      unregisterAbort();
     }
+
+    // Prevent unhandled rejection warning in async background mode
+    void runPromise.catch(() => {});
+    return NextResponse.json({ job: initialJob, jobId, deduplicated: false }, { status: 202 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to generate video";
     const status = msg.toLowerCase().includes("cancel") ? 499 : 500;

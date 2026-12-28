@@ -61,7 +61,7 @@ export async function PATCH(
   }
   const body = (await req.json()) as { action?: "cancel" };
   if (body.action === "cancel") {
-    const cancelled = cancelJob(jobId);
+    const cancelled = await cancelJob(jobId);
     if (!cancelled) {
       return NextResponse.json({ error: "Job not found." }, { status: 404 });
     }

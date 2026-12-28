@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import {
+  ConcurrencyConflictError,
   computeProjectVersionDiff,
   listProjectVersions,
   readDb,
@@ -40,6 +41,8 @@ export async function POST(req: NextRequest) {
       versionId?: string;
       label?: string;
       preserveCurrentLocks?: boolean;
+      expectedRevision?: number;
+      expectedUpdatedAt?: string;
     };
     const projectId = (body.projectId || "").trim();
     if (!projectId) {
@@ -50,11 +53,11 @@ export async function POST(req: NextRequest) {
       if (!body.versionId) {
         return NextResponse.json({ error: "versionId is required to restore" }, { status: 400 });
       }
-      const result = await withProjectWriteLock(projectId, () =>
-        restoreProjectVersion(projectId, body.versionId!, clientId, {
-          preserveCurrentLocks: body.preserveCurrentLocks ?? true,
-        })
-      );
+      const result = await restoreProjectVersion(projectId, body.versionId, clientId, {
+        preserveCurrentLocks: body.preserveCurrentLocks ?? true,
+        expectedRevision: body.expectedRevision,
+        expectedUpdatedAt: body.expectedUpdatedAt,
+      });
       if (!result) {
         return NextResponse.json({ error: "Version snapshot not found or forbidden" }, { status: 404 });
       }
@@ -81,6 +84,9 @@ export async function POST(req: NextRequest) {
       versions: listProjectVersions(projectId, clientId),
     });
   } catch (err) {
+    if (err instanceof ConcurrencyConflictError) {
+      return NextResponse.json({ error: err.message, conflict: true }, { status: 409 });
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Version operation failed" },
       { status: 500 }

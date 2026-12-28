@@ -335,17 +335,35 @@ def render_mp4(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     if not isinstance(project, dict) or not project.get("scenes"):
         raise HTTPException(status_code=400, detail="Valid project with scenes is required.")
     project_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(project.get("id") or f"export_{uuid.uuid4().hex[:8]}"))
-    out_path = BASE_DIR.parent / "public" / "generated" / "exports" / f"{project_id}.mp4"
+    out_path = BASE_DIR.parent / "data" / "private_media" / "exports" / f"{project_id}.mp4"
     render_info = render_project_to_mp4(BASE_DIR, project, out_path)
     render_info["visual_parity"] = inspect_preview_export_visual_parity(out_path, project, render_info)
     final_qa = inspect_final_mp4(out_path, project, render_info)
+
+    def _resolve_scene_img_path(maybe_url: Any) -> str | None:
+        if not maybe_url:
+            return None
+        clean = str(maybe_url).split("?")[0].lstrip("/")
+        if clean.startswith("api/media/"):
+            sub = clean[len("api/media/"):]
+            priv = BASE_DIR.parent / "data" / "private_media" / sub
+            if priv.exists():
+                return str(priv)
+            return str(BASE_DIR.parent / "public" / "generated" / sub)
+        if clean.startswith("generated/"):
+            sub = clean[len("generated/"):]
+            priv = BASE_DIR.parent / "data" / "private_media" / sub
+            if priv.exists():
+                return str(priv)
+        return str(BASE_DIR.parent / "public" / clean)
+
     video_eval = engine.evaluate_video(
         [
             {
                 "scene_id": s.get("id", f"s_{i+1}"),
                 "narration": s.get("voiceoverText", ""),
                 "visual_description": f"{s.get('headlineText', '')} {s.get('searchKeywords', '')}".strip(),
-                "image_path": str(BASE_DIR.parent / "public" / str(s.get("generatedImageUrl", "")).split("?")[0].lstrip("/")) if s.get("generatedImageUrl") else None,
+                "image_path": _resolve_scene_img_path(s.get("generatedImageUrl")),
                 "visual_type": (s.get("mlDecision") or {}).get("visual_plan", {}).get("visual_type", "photorealistic"),
                 "duration_sec": float(s.get("durationSec") or 4.0),
                 "motion_preset": s.get("animation", "ken_burns_zoom"),
@@ -359,7 +377,7 @@ def render_mp4(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     return {
         "ok": bool(final_qa.get("passed", True)),
         "project_id": project_id,
-        "public_url": f"/generated/exports/{project_id}.mp4",
+        "public_url": f"/api/media/exports/{project_id}.mp4",
         "render_report": render_info,
         "final_qa": final_qa,
         "video_evaluation": video_eval,

@@ -85,9 +85,19 @@ function atomicWriteJson(filePath: string, data: unknown): void {
 }
 
 function getLocalVisualBytes(imageUrl?: string | null): number | undefined {
-  if (!imageUrl || !imageUrl.startsWith("/generated/visuals/")) return undefined;
-  const cleanName = imageUrl.split("?")[0].replace("/generated/visuals/", "");
-  const fullPath = path.join(process.cwd(), "public", "generated", "visuals", cleanName);
+  if (!imageUrl) return undefined;
+  const clean = imageUrl.split("?")[0];
+  let cleanName = "";
+  if (clean.startsWith("/api/media/visuals/")) {
+    cleanName = clean.replace("/api/media/visuals/", "");
+  } else if (clean.startsWith("/generated/visuals/")) {
+    cleanName = clean.replace("/generated/visuals/", "");
+  } else {
+    return undefined;
+  }
+  const privPath = path.join(process.cwd(), "data", "private_media", "visuals", cleanName);
+  const pubPath = path.join(process.cwd(), "public", "generated", "visuals", cleanName);
+  const fullPath = fs.existsSync(privPath) ? privPath : pubPath;
   try {
     return fs.existsSync(fullPath) ? fs.statSync(fullPath).size : undefined;
   } catch {

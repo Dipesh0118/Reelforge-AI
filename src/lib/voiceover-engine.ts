@@ -7,7 +7,7 @@ import { withResourceSlot } from "@/lib/resource-scheduler";
 import type { VideoScene, VoiceMood, WordTiming } from "@/types/studio";
 
 const execFileAsync = promisify(execFile);
-const AUDIO_DIR = path.join(process.cwd(), "public", "generated", "audio");
+const AUDIO_DIR = path.join(process.cwd(), "data", "private_media", "audio");
 
 function execFileTracked(
   cmd: string,
@@ -252,7 +252,7 @@ export async function synthesizeSceneVoiceover(params: {
           fs.unlinkSync(mp3Path);
           const durationSec = parseWavDurationSec(wavPath);
           return {
-            audioUrl: `/generated/audio/${safeId}.wav?v=${Date.now()}`,
+            audioUrl: `/api/media/audio/${safeId}.wav?v=${Date.now()}`,
             durationSec,
             voiceName,
             provider: "edge_neural_tts",
@@ -264,7 +264,7 @@ export async function synthesizeSceneVoiceover(params: {
         }
 
         return {
-          audioUrl: `/generated/audio/${safeId}.mp3?v=${Date.now()}`,
+          audioUrl: `/api/media/audio/${safeId}.mp3?v=${Date.now()}`,
           durationSec: null,
           voiceName,
           provider: "edge_neural_tts",
@@ -323,7 +323,7 @@ export async function synthesizeSceneVoiceover(params: {
       if (fs.existsSync(aiffPath)) fs.unlinkSync(aiffPath);
       const durationSec = parseWavDurationSec(wavPath);
       return {
-        audioUrl: `/generated/audio/${safeId}.wav?v=${Date.now()}`,
+        audioUrl: `/api/media/audio/${safeId}.wav?v=${Date.now()}`,
         durationSec,
         voiceName: `${macPreset.voice} (Offline)`,
         provider: "macos_neural",

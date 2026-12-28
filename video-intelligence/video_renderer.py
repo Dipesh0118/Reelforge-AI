@@ -155,6 +155,16 @@ def _resolve_public_path(base_dir: Path, maybe_url: str | None) -> Path | None:
     if not maybe_url:
         return None
     clean = maybe_url.split("?")[0].lstrip("/")
+    if clean.startswith("api/media/"):
+        sub = clean[len("api/media/"):]
+        for cand in (base_dir.parent / "data" / "private_media" / sub, base_dir.parent / "public" / "generated" / sub):
+            if cand.exists() and cand.is_file():
+                return cand
+    if clean.startswith("generated/"):
+        sub = clean[len("generated/"):]
+        priv = base_dir.parent / "data" / "private_media" / sub
+        if priv.exists() and priv.is_file():
+            return priv
     for root in (base_dir.parent / "public", base_dir):
         cand = root / clean
         if cand.exists() and cand.is_file():

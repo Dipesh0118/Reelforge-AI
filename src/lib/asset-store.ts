@@ -17,18 +17,19 @@ export function verifyMediaOwnership(
   callerClientId: string | undefined
 ): { authorized: boolean; knownOwner?: string; projectId?: string } {
   const cleanRel = relPath.split("?")[0].replace(/^\/+/, "");
-  const normalizedUrl = cleanRel.startsWith("generated/") ? `/${cleanRel}` : `/generated/${cleanRel}`;
+  const stripped = cleanRel.replace(/^(?:api\/media|generated)\//, "");
+  const candidateUrls = new Set([`/api/media/${stripped}`, `/generated/${stripped}`]);
 
   // 1. Check authoritative projects on disk for matching scene visuals, sub-beats, audio, or exports
   const allProjects = readDb().projects;
   for (const proj of allProjects) {
-    const matchesExport = cleanRel === `generated/exports/${proj.id}.mp4` || cleanRel === `exports/${proj.id}.mp4`;
+    const matchesExport = stripped === `exports/${proj.id}.mp4`;
     const matchesScene = proj.scenes.some(
       (s) =>
-        (s.generatedImageUrl && s.generatedImageUrl.split("?")[0] === normalizedUrl) ||
-        (s.audioUrl && s.audioUrl.split("?")[0] === normalizedUrl) ||
-        (s.sceneImages || []).some((im) => im.url && im.url.split("?")[0] === normalizedUrl) ||
-        (s.subBeatAssets || []).some((sb) => sb.url && sb.url.split("?")[0] === normalizedUrl)
+        (s.generatedImageUrl && candidateUrls.has(s.generatedImageUrl.split("?")[0])) ||
+        (s.audioUrl && candidateUrls.has(s.audioUrl.split("?")[0])) ||
+        (s.sceneImages || []).some((im) => im.url && candidateUrls.has(im.url.split("?")[0])) ||
+        (s.subBeatAssets || []).some((sb) => sb.url && candidateUrls.has(sb.url.split("?")[0]))
     );
     if (matchesExport || matchesScene) {
       return {
@@ -45,7 +46,7 @@ export function verifyMediaOwnership(
   );
   for (const row of rows) {
     const rec = decodeJsonB64<AssetRecord>(row.payload_b64);
-    if (rec && rec.storageUri && rec.storageUri.split("?")[0] === normalizedUrl) {
+    if (rec && rec.storageUri && candidateUrls.has(rec.storageUri.split("?")[0])) {
       const ownerProj = allProjects.find((p) => p.id === rec.projectId);
       return {
         authorized: isOwnerAuthorized(ownerProj?.ownerClientId, callerClientId),
@@ -94,10 +95,12 @@ export function readPublicVisualAsBase64(urlOrPath?: string | null): string | un
   if (urlOrPath.startsWith("data:image/")) {
     return urlOrPath;
   }
-  if (!urlOrPath.startsWith("/generated/")) return undefined;
+  if (!urlOrPath.startsWith("/api/media/") && !urlOrPath.startsWith("/generated/")) return undefined;
 
-  const cleanRel = urlOrPath.split("?")[0].replace(/^\/+/, "");
-  const absPath = path.join(process.cwd(), "public", cleanRel);
+  const cleanSub = urlOrPath.split("?")[0].replace(/^\/+(?:api\/media|generated)\//, "");
+  const privatePath = path.join(process.cwd(), "data", "private_media", cleanSub);
+  const legacyPath = path.join(process.cwd(), "public", "generated", cleanSub);
+  const absPath = fs.existsSync(privatePath) ? privatePath : legacyPath;
   try {
     if (!fs.existsSync(absPath)) return undefined;
     const buf = fs.readFileSync(absPath);

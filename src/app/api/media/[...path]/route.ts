@@ -4,8 +4,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyMediaOwnership } from "@/lib/asset-store";
 import { requireAuth } from "@/lib/auth";
 
-const GENERATED_ROOT = path.resolve(process.cwd(), "public", "generated");
 const PRIVATE_MEDIA_ROOT = path.resolve(process.cwd(), "data", "private_media");
+const LEGACY_PUBLIC_GENERATED_ROOT = path.resolve(process.cwd(), "public", "generated");
 
 const MIME_BY_EXT: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -16,6 +16,26 @@ const MIME_BY_EXT: Record<string, string> = {
   ".wav": "audio/wav",
   ".mp4": "video/mp4",
 };
+
+function hasSymlinkComponent(rootDir: string, relSegments: string[]): boolean {
+  let cursor = rootDir;
+  for (const seg of relSegments) {
+    cursor = path.join(cursor, seg);
+    if (!fs.existsSync(cursor)) return false;
+    if (fs.lstatSync(cursor).isSymbolicLink()) return true;
+  }
+  return false;
+}
+
+function isRealPathInsideRoot(rootDir: string, targetPath: string): boolean {
+  try {
+    const realRoot = fs.realpathSync(rootDir);
+    const realTarget = fs.realpathSync(targetPath);
+    return realTarget.startsWith(`${realRoot}${path.sep}`);
+  } catch {
+    return false;
+  }
+}
 
 export async function GET(
   req: NextRequest,
@@ -30,21 +50,42 @@ export async function GET(
   }
 
   const joined = segments.join("/");
-  if (joined.includes("..")) {
+  if (joined.includes("..") || joined.includes("\0")) {
     return NextResponse.json({ error: "Invalid path." }, { status: 400 });
   }
 
+  fs.mkdirSync(PRIVATE_MEDIA_ROOT, { recursive: true });
   const privateResolved = path.resolve(PRIVATE_MEDIA_ROOT, joined);
-  const publicResolved = path.resolve(GENERATED_ROOT, joined);
-  const isPrivateValid = privateResolved.startsWith(`${PRIVATE_MEDIA_ROOT}${path.sep}`) && fs.existsSync(privateResolved) && fs.statSync(privateResolved).isFile();
-  const isPublicValid = publicResolved.startsWith(`${GENERATED_ROOT}${path.sep}`) && fs.existsSync(publicResolved) && fs.statSync(publicResolved).isFile();
+  const legacyResolved = path.resolve(LEGACY_PUBLIC_GENERATED_ROOT, joined);
 
-  if (!privateResolved.startsWith(`${PRIVATE_MEDIA_ROOT}${path.sep}`) && !publicResolved.startsWith(`${GENERATED_ROOT}${path.sep}`)) {
+  if (!privateResolved.startsWith(`${PRIVATE_MEDIA_ROOT}${path.sep}`)) {
     return NextResponse.json({ error: "Forbidden path." }, { status: 403 });
   }
 
-  if (!isPrivateValid && !isPublicValid) {
+  // Reject symbolic links anywhere in the path and verify realpath containment
+  if (hasSymlinkComponent(PRIVATE_MEDIA_ROOT, segments)) {
+    return NextResponse.json({ error: "Forbidden: symbolic links are not permitted." }, { status: 403 });
+  }
+
+  // Migrate any legacy file still in public/generated into private storage on authorized access
+  if (!fs.existsSync(privateResolved) && legacyResolved.startsWith(`${LEGACY_PUBLIC_GENERATED_ROOT}${path.sep}`) && fs.existsSync(legacyResolved)) {
+    if (hasSymlinkComponent(LEGACY_PUBLIC_GENERATED_ROOT, segments) || !isRealPathInsideRoot(LEGACY_PUBLIC_GENERATED_ROOT, legacyResolved)) {
+      return NextResponse.json({ error: "Forbidden: invalid legacy media symlink." }, { status: 403 });
+    }
+    const ownershipBeforeMove = verifyMediaOwnership(joined, clientId);
+    if (!ownershipBeforeMove.authorized) {
+      return NextResponse.json({ error: "Forbidden: media asset belongs to another client." }, { status: 403 });
+    }
+    fs.mkdirSync(path.dirname(privateResolved), { recursive: true });
+    fs.renameSync(legacyResolved, privateResolved);
+  }
+
+  if (!fs.existsSync(privateResolved) || !fs.statSync(privateResolved).isFile()) {
     return NextResponse.json({ error: "Media file not found." }, { status: 404 });
+  }
+
+  if (!isRealPathInsideRoot(PRIVATE_MEDIA_ROOT, privateResolved)) {
+    return NextResponse.json({ error: "Forbidden: resolved path escapes media root." }, { status: 403 });
   }
 
   const ownership = verifyMediaOwnership(joined, clientId);
@@ -52,10 +93,9 @@ export async function GET(
     return NextResponse.json({ error: "Forbidden: media asset belongs to another client." }, { status: 403 });
   }
 
-  const resolved = isPrivateValid ? privateResolved : publicResolved;
-  const ext = path.extname(resolved).toLowerCase();
+  const ext = path.extname(privateResolved).toLowerCase();
   const contentType = MIME_BY_EXT[ext] || "application/octet-stream";
-  const bytes = fs.readFileSync(resolved);
+  const bytes = fs.readFileSync(privateResolved);
 
   return new NextResponse(bytes, {
     status: 200,

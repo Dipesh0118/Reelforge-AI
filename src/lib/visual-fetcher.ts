@@ -49,7 +49,7 @@ function buildAssetRightsRecord(params: {
   };
 }
 
-const VISUALS_DIR = path.join(process.cwd(), "public", "generated", "visuals");
+const VISUALS_DIR = path.join(process.cwd(), "data", "private_media", "visuals");
 const UNSPLASH_CACHE_FILE = path.join(process.cwd(), "data", "cache", "unsplash-search.json");
 const OPENVERSE_CACHE_FILE = path.join(process.cwd(), "data", "cache", "openverse-search.json");
 const triggeredUnsplashDownloads = new Set<string>();
@@ -901,7 +901,7 @@ function saveVisualBuffer(buf: Buffer, fileKey: string): string {
   const safeId = fileKey.replace(/[^a-zA-Z0-9_-]/g, "");
   const targetPath = path.join(VISUALS_DIR, `${safeId}.jpg`);
   fs.writeFileSync(targetPath, buf);
-  return `/generated/visuals/${safeId}.jpg?v=${Date.now()}`;
+  return `/api/media/visuals/${safeId}.jpg?v=${Date.now()}`;
 }
 
 export interface VisualFetchResult {

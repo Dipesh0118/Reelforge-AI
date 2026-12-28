@@ -29,6 +29,7 @@ data/cache/
 data/jobs/
 data/audits/
 data/projects/
+data/private_media/
 public/generated/*
 video-intelligence/data/cache/
 video-intelligence/data/evaluation/*.mp4
