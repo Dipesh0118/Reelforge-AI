@@ -53,14 +53,9 @@ DEFAULT_RANK_WEIGHTS: dict[str, float] = {
     "metadata_quality": 0.10,
 }
 
-_STOPWORDS = {
-    "the", "a", "an", "is", "are", "was", "were", "be", "been", "being", "to", "of",
-    "in", "on", "at", "by", "for", "with", "about", "that", "this", "these", "those",
-    "it", "its", "and", "or", "but", "if", "so", "than", "then", "not", "no", "just",
-    "from", "into", "over", "after", "before", "between", "because", "while", "what",
-    "which", "who", "whom", "how", "when", "where", "why", "can", "could", "would",
-    "should", "may", "might", "will", "do", "does", "did", "have", "has", "had",
-}
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+
+_STOPWORDS = ENGLISH_STOP_WORDS
 
 
 def ensure_workspace_env_loaded() -> None:

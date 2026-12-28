@@ -226,14 +226,9 @@ _DISCOURSE_PREFIX_RE = re.compile(
     flags=re.IGNORECASE,
 )
 
-_STOPWORDS = {
-    "the", "a", "an", "is", "are", "was", "were", "be", "been", "to", "of", "in", "on", "at",
-    "by", "for", "with", "about", "that", "this", "these", "those", "it", "its", "and", "or",
-    "but", "if", "so", "than", "then", "not", "no", "just", "from", "into", "over", "after",
-    "before", "between", "because", "while", "what", "which", "who", "how", "when", "where",
-    "why", "can", "could", "would", "should", "may", "might", "will", "do", "does", "did",
-    "have", "has", "had", "very", "really", "actually", "literally", "roughly", "around",
-}
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+
+_STOPWORDS = ENGLISH_STOP_WORDS
 
 
 def normalize_claim_statement(raw_sentence: str) -> str:

@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from datasets.schema import EmotionLabel, SceneRepresentation, StandardScriptRepresentation, VisualCategory
-from feature_extraction.text_features import compute_hashed_text_embedding, cosine_similarity, tokenize_semantic
+from feature_extraction.text_features import compute_semantic_similarity, cosine_similarity, tokenize_semantic
+from semantic.text_encoder import encode_texts
 from models.specialists import EmotionClassifier, SceneTypeClassifier
 
 _SUBJECT_NOUNS = [
@@ -376,7 +377,7 @@ def segment_script_sentences(
             return parsed
 
     cleaned = re.sub(r"^#[^\n]*\n+|\*\*[^:\n]+:\*\*[^\n]*\n?", "", raw_script, flags=re.MULTILINE).strip()
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", cleaned) if len(s.strip()) > 6]
+    sentences = [s.strip() for s in re.split(r"(?<!\.\.)(?<=[.!?])\s+|\n+", cleaned) if len(s.strip()) > 6]
     if not sentences:
         return []
 
@@ -397,8 +398,8 @@ def segment_script_sentences(
                 if grp
             ]
 
-    # Tier 2: ML semantic similarity (cosine over embeddings) + M5 emotion continuity fallback (no hardcoded shift words)
-    embs = [compute_hashed_text_embedding(s) for s in sentences]
+    # Tier 2: Pretrained semantic embeddings (or honest TF-IDF lexical fallback) + M5 emotion continuity
+    emb_results = encode_texts(sentences)
     emotions = [m5.predict(s)["emotion"] if m5 is not None else "curiosity" for s in sentences]
     beats: list[str] = []
     buf: list[str] = []
@@ -408,11 +409,18 @@ def segment_script_sentences(
             continue
         buf_words = sum(len(x.split()) for x in buf)
         s_words = len(s.split())
-        sim = cosine_similarity(embs[i - 1], embs[i])
+        v_prev = emb_results[i - 1].vector
+        v_cur = emb_results[i].vector
+        if v_prev is not None and v_cur is not None:
+            sim = cosine_similarity(v_prev, v_cur)
+            sim_threshold = 0.72
+        else:
+            sim, _ = compute_semantic_similarity(sentences[i - 1], s)
+            sim_threshold = 0.20
         same_emotion = emotions[i - 1] == emotions[i]
         # Keep connected short setup/follow-up or high-similarity same-emotion sentences together
         should_merge = (buf_words < 12 and buf_words + s_words <= 24) or (
-            sim >= 0.22 and same_emotion and buf_words + s_words <= 34 and len(buf) < 2
+            sim >= sim_threshold and same_emotion and buf_words + s_words <= 34 and len(buf) < 2
         )
         if should_merge:
             buf.append(s)

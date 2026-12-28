@@ -10,6 +10,7 @@ import type {
   VoiceMood,
 } from "@/types/studio";
 import { computeWordTimings } from "./rl-engine";
+import { GENERIC_FUNCTION_WORDS } from "./text-normalize";
 
 export interface ArchetypeDefaults {
   voiceMood: VoiceMood;
@@ -320,23 +321,7 @@ function mapAnimationFromNotes(
   return { animation, transitionIn, particleOverlay };
 }
 
-const KEYWORD_STOP = new Set([
-  "the", "and", "for", "with", "that", "this", "from", "your", "into", "about", "what",
-  "when", "where", "they", "them", "just", "over", "suddenly", "shows", "showing",
-  "entire", "becomes", "still", "gradually", "remains", "waking", "grabbing", "their",
-  "being", "exchanged", "moves", "moving", "through", "surrounded", "repeatedly",
-  "refreshes", "staring", "unfolding", "holding", "opening", "turns", "stuck",
-  "close", "closeup", "someone", "loses", "losing", "its", "animated", "animation",
-  "giant", "small", "busy", "local", "every", "much", "harder", "could", "would",
-  "only", "after", "before", "one", "two", "three", "displays", "display",
-  "you", "your", "without", "looking", "days", "seven", "day", "week", "very",
-  "far", "less", "more", "most", "even", "here", "there", "then", "than",
-  "beat", "camera", "rapidly", "slowly", "briefly", "realistic", "cinematic",
-  "pulls", "away", "push", "pushes", "aerial", "view", "continues", "continue",
-  "following", "transitioning", "switch", "switches", "begin", "begins", "hang",
-  "usual", "tiny", "distant", "almost", "path", "minute", "minutes", "second", "seconds",
-  "appears", "visible", "complete", "small", "show", "scene", "reveal",
-]);
+const KEYWORD_STOP = GENERIC_FUNCTION_WORDS;
 
 /**
  * Extracts concrete visual nouns from Animation bullets + Title context
@@ -701,7 +686,7 @@ export function parseStructuredScript(
 
   let cursor = 0;
   const unknownPaletteIndices: number[] = [];
-  const scenes: VideoScene[] = blocks.slice(0, 12).map((block, idx) => {
+  const scenes: VideoScene[] = blocks.map((block, idx) => {
     const header = sceneHeaders[idx] || `SCENE ${idx + 1}`;
     const beatType = inferBeatType(header, idx, blocks.length);
 

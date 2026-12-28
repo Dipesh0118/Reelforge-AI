@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import type { AssetRightsRecord, VideoScene, VisualCandidate, VisualRankingStatus } from "@/types/studio";
+import { GENERIC_FUNCTION_WORDS } from "./text-normalize";
 import { readPublicVisualAsBase64 } from "@/lib/asset-store";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import { callRankVisualCandidates } from "@/lib/intelligence-client";
@@ -56,14 +57,7 @@ const OPENVERSE_CACHE_FILE = path.join(process.cwd(), "data", "cache", "openvers
 const triggeredUnsplashDownloads = new Set<string>();
 let cachedOpenverseToken: { token: string; expiresAt: number; credsKey: string } | null = null;
 
-const STOP_WORDS = new Set([
-  "the", "and", "for", "with", "that", "this", "from", "your", "you", "are", "was", "were",
-  "have", "has", "will", "into", "about", "what", "when", "where", "how", "why", "here",
-  "there", "they", "them", "just", "like", "very", "more", "most", "some", "only", "than",
-  "vertical", "cinematic", "frame", "shot", "dynamic", "lighting", "illustrating", "scene",
-  "9:16", "video", "short", "reels", "shorts", "stop", "scrolling", "watch", "look",
-  "close", "someone", "loses", "its", "animated", "forever", "shut", "down",
-]);
+const STOP_WORDS = GENERIC_FUNCTION_WORDS;
 
 const WATERMARK_DOMAINS = [
   "shutterstock",

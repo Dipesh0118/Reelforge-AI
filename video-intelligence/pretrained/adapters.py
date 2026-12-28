@@ -22,10 +22,11 @@ import numpy as np
 
 from feature_extraction.image_features import extract_image_features
 from feature_extraction.text_features import (
-    compute_hashed_text_embedding,
+    compute_semantic_similarity,
     cosine_similarity,
     tokenize_semantic,
 )
+from semantic.interfaces import EmbeddingStatus
 from pretrained.base import PretrainedAdapter
 
 
@@ -184,14 +185,17 @@ class CLIPAdapter(PretrainedAdapter):
             except Exception:
                 pass
 
-        t_emb = compute_hashed_text_embedding(text)
-        i_emb = compute_hashed_text_embedding(image_desc or text)
-        sim = cosine_similarity(t_emb, i_emb)
+        sim, emb_status = compute_semantic_similarity(text, image_desc or text)
         return {
-            "text_embedding": t_emb,
-            "image_embedding": i_emb,
+            "text_embedding": [],
+            "image_embedding": [],
             "clip_similarity": round(max(0.0, min(100.0, sim * 100.0)), 2),
-            "semantic_backend": "hashed_synonym_fallback",
+            "embedding_status": emb_status,
+            "semantic_backend": (
+                "openclip_text_cache"
+                if emb_status in (EmbeddingStatus.MODEL_APPROVED, EmbeddingStatus.CACHE_HIT)
+                else "lexical_tfidf_fallback"
+            ),
         }
 
 
