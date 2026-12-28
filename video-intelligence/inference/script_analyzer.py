@@ -237,6 +237,78 @@ def _consult_gemini_beat_groups_cached(
     return None
 
 
+def _consult_gemini_scene_plan_cached(
+    topic: str,
+    segments: list[dict[str, Any]],
+    base_dir: Path | None = None,
+) -> list[dict[str, Any]] | None:
+    """One cache-first Gemini call per script for per-beat environment/purpose/voice mood (falls back to ML when unavailable)."""
+    global _BEAT_GEMINI_COOLDOWN_UNTIL
+    import hashlib
+    import json
+    import os
+    import time
+    import httpx
+
+    if not segments:
+        return None
+
+    joined = "||".join(str(s.get("narration") or "")[:120] for s in segments[:12])
+    norm_key = hashlib.sha256(f"{topic.lower()}::{joined.lower()}".encode("utf-8")).hexdigest()[:20]
+    cache_path = (base_dir / "data" / "cache" / "scene_plan_gemini_cache.json") if base_dir else None
+    cache_data: dict[str, list[dict[str, Any]]] = {}
+    if cache_path and cache_path.exists():
+        try:
+            cache_data = json.loads(cache_path.read_text("utf-8"))
+            if norm_key in cache_data and isinstance(cache_data[norm_key], list):
+                return cache_data[norm_key]
+        except Exception:
+            cache_data = {}
+
+    if time.time() < _BEAT_GEMINI_COOLDOWN_UNTIL:
+        return None
+
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    base_url = os.environ.get("GEMINI_API_BASE_URL", "").strip().rstrip("/")
+    model = os.environ.get("GEMINI_MODEL", "gemini-flash-latest").strip()
+    if not api_key or not base_url:
+        return None
+
+    lines = "\n".join(f"{i}: {str(s.get('narration') or '')[:140]}" for i, s in enumerate(segments[:12]))
+    prompt = (
+        f"Topic: {topic}\n"
+        "For each numbered beat, reply ONLY JSON {\"beats\": [{\"narrative_purpose\": \"hook|context|explanation|example|escalation|reveal|proof|resolution|cta\", "
+        "\"environment\": \"concise visual setting\", \"voice_mood\": \"curious|suspenseful|excited|calm|serious\", \"delivery_note\": \"short note\"}]}.\n"
+        + lines
+    )
+    try:
+        resp = httpx.post(
+            f"{base_url}/{model}:generateContent",
+            headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
+            json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.15, "maxOutputTokens": 450}},
+            timeout=5.0,
+        )
+        if resp.status_code == 429 or resp.status_code >= 500:
+            _BEAT_GEMINI_COOLDOWN_UNTIL = time.time() + 120.0
+            return None
+        if resp.status_code != 200:
+            return None
+        raw = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+        start, end = raw.find("{"), raw.rfind("}")
+        if start >= 0 and end > start:
+            parsed = json.loads(raw[start : end + 1])
+            beats = parsed.get("beats")
+            if isinstance(beats, list) and len(beats) > 0:
+                if cache_path:
+                    cache_path.parent.mkdir(parents=True, exist_ok=True)
+                    cache_data[norm_key] = beats
+                    cache_path.write_text(json.dumps(cache_data, indent=2), encoding="utf-8")
+                return beats
+    except Exception:
+        _BEAT_GEMINI_COOLDOWN_UNTIL = time.time() + 60.0
+    return None
+
+
 def segment_script_sentences(
     raw_script: str,
     *,
@@ -430,32 +502,49 @@ class ScriptIntelligenceAnalyzer:
             end_t = round(cursor + seg_dur, 2)
             cursor = end_t
 
-            # Semantic Beat Planner metadata & per-beat expressive VoiceDirection
-            purpose_map = {
-                "hook": ("hook", {"mood": "excited", "energy": 88, "pace": 1.03, "pauseBeforeMs": 0, "pauseAfterMs": 180, "deliveryNote": "High energy, immediate hook delivery"}),
-                "scientific_explanation": ("explanation", {"mood": "serious", "energy": 68, "pace": 0.97, "pauseBeforeMs": 120, "pauseAfterMs": 220, "deliveryNote": "Clear, steady, confident explanation"}),
-                "reveal": ("reveal", {"mood": "suspenseful", "energy": 84, "pace": 0.96, "pauseBeforeMs": 220, "pauseAfterMs": 260, "deliveryNote": "Slow buildup into strong emphasis on the reveal"}),
-                "twist": ("reveal", {"mood": "suspenseful", "energy": 86, "pace": 0.95, "pauseBeforeMs": 250, "pauseAfterMs": 250, "deliveryNote": "Dramatic pause before twist"}),
-                "proof": ("example", {"mood": "curious", "energy": 74, "pace": 1.0, "pauseBeforeMs": 100, "pauseAfterMs": 180, "deliveryNote": "Conversational, concrete proof"}),
-                "cta": ("cta", {"mood": "calm", "energy": 76, "pace": 0.99, "pauseBeforeMs": 150, "pauseAfterMs": 200, "deliveryNote": "Friendly, natural takeaway"}),
+            _gem_plan = _consult_gemini_scene_plan_cached(inferred_topic, segments, base_dir=self.base_dir) if idx == 0 else getattr(self, "_last_gem_plan", None)
+            if idx == 0:
+                self._last_gem_plan = _gem_plan
+            gem_sc = (_gem_plan[idx] if isinstance(_gem_plan, list) and idx < len(_gem_plan) else {}) if isinstance(_gem_plan, list) else {}
+
+            # Semantic Beat Planner metadata & per-beat expressive VoiceDirection (ML + cached Gemini, no domain hardcoding)
+            emotion_to_vdir = {
+                EmotionLabel.EXCITEMENT: {"mood": "excited", "energy": 88, "pace": 1.03, "pauseBeforeMs": 0, "pauseAfterMs": 180, "deliveryNote": "High energy, immediate hook delivery"},
+                EmotionLabel.SURPRISE: {"mood": "excited", "energy": 85, "pace": 1.01, "pauseBeforeMs": 100, "pauseAfterMs": 200, "deliveryNote": "Punchy reveal with bright emphasis"},
+                EmotionLabel.SUSPENSE: {"mood": "suspenseful", "energy": 84, "pace": 0.96, "pauseBeforeMs": 220, "pauseAfterMs": 260, "deliveryNote": "Measured buildup into key emphasis"},
+                EmotionLabel.FEAR: {"mood": "suspenseful", "energy": 82, "pace": 0.95, "pauseBeforeMs": 220, "pauseAfterMs": 250, "deliveryNote": "Urgent, tense delivery"},
+                EmotionLabel.CALM: {"mood": "calm", "energy": 74, "pace": 0.98, "pauseBeforeMs": 150, "pauseAfterMs": 200, "deliveryNote": "Steady, reassuring takeaway"},
+                EmotionLabel.INSPIRATION: {"mood": "calm", "energy": 78, "pace": 0.99, "pauseBeforeMs": 120, "pauseAfterMs": 200, "deliveryNote": "Warm, uplifting cadence"},
+                EmotionLabel.SADNESS: {"mood": "serious", "energy": 66, "pace": 0.95, "pauseBeforeMs": 180, "pauseAfterMs": 240, "deliveryNote": "Reflective, empathetic tone"},
             }
-            if role in purpose_map:
-                narrative_purpose, vdir_base = purpose_map[role]
-            elif idx == 1 and not flags["contains_factual_claim"]:
-                narrative_purpose, vdir_base = (
-                    "context",
-                    {"mood": "curious", "energy": 73, "pace": 1.0, "pauseBeforeMs": 80, "pauseAfterMs": 160, "deliveryNote": "Establish relatable context cleanly"},
-                )
-            elif idx == total - 1 and role != "cta":
-                narrative_purpose, vdir_base = (
-                    "resolution",
-                    {"mood": "calm", "energy": 75, "pace": 0.98, "pauseBeforeMs": 160, "pauseAfterMs": 220, "deliveryNote": "Measured, satisfying resolution"},
-                )
-            else:
-                narrative_purpose, vdir_base = (
-                    "escalation" if emotion in (EmotionLabel.FEAR, EmotionLabel.SUSPENSE) else "explanation",
-                    {"mood": "curious", "energy": 72, "pace": 0.99, "pauseBeforeMs": 100, "pauseAfterMs": 180, "deliveryNote": "Conversational, engaging pacing"},
-                )
+            vdir_base = emotion_to_vdir.get(
+                emotion,
+                {"mood": "serious" if flags["contains_factual_claim"] else "curious", "energy": 72, "pace": 0.99, "pauseBeforeMs": 100, "pauseAfterMs": 180, "deliveryNote": "Conversational, clear pacing"},
+            )
+            role_to_purpose = {
+                "hook": "hook",
+                "scientific_explanation": "explanation",
+                "reveal": "reveal",
+                "twist": "reveal",
+                "proof": "example",
+                "cta": "cta",
+            }
+            narrative_purpose = str(gem_sc.get("narrative_purpose") or "").strip().lower()
+            if narrative_purpose not in {"hook", "context", "explanation", "example", "escalation", "reveal", "proof", "resolution", "cta", "build"}:
+                if role in role_to_purpose:
+                    narrative_purpose = role_to_purpose[role]
+                elif idx == 1 and not flags["contains_factual_claim"]:
+                    narrative_purpose = "context"
+                elif idx == total - 1 and role != "cta":
+                    narrative_purpose = "resolution"
+                else:
+                    narrative_purpose = "escalation" if emotion in (EmotionLabel.FEAR, EmotionLabel.SUSPENSE) else "explanation"
+
+            if isinstance(gem_sc.get("voice_mood"), str) and gem_sc["voice_mood"] in {"curious", "suspenseful", "excited", "calm", "serious"}:
+                vdir_base = {**vdir_base, "mood": gem_sc["voice_mood"]}
+            if isinstance(gem_sc.get("delivery_note"), str) and gem_sc["delivery_note"].strip():
+                vdir_base = {**vdir_base, "deliveryNote": gem_sc["delivery_note"].strip()[:80]}
+
             emph_tokens = [w for w in tokenize_semantic(narration)[:3]]
             voice_dir = {**vdir_base, "emphasis": emph_tokens}
             core_concept = f"{primary_subj.replace('_', ' ')}: {action.replace('_', ' ')}"
@@ -485,10 +574,10 @@ class ScriptIntelligenceAnalyzer:
                 ),
                 2,
             )
+            ml_env_tokens = tokenize_semantic(visual_dir or narration)[:3]
             env_hint = (
-                "dark cinematic space"
-                if any(k in f"{narration} {visual_dir}".lower() for k in ("space", "earth", "sun", "orbit", "star"))
-                else ("modern urban street" if any(k in f"{narration} {visual_dir}".lower() for k in ("city", "street", "traffic", "crowd")) else "clean contemporary setting")
+                str(gem_sc.get("environment") or "").strip()
+                or (" ".join(ml_env_tokens) if ml_env_tokens else f"{primary_cat.value.replace('_', ' ')} setting")
             )
             cam_shot = "extreme_close_up" if role == "hook" else "medium_dynamic"
             cam_motion = "rapid_zoom" if role == "hook" else "smooth_push"

@@ -96,11 +96,12 @@ def evaluate_narrative_and_pacing(scenes: list[dict[str, Any]]) -> dict[str, Any
     first_low = first_text.lower()
     last_text = str(scenes[-1].get("narration") or scenes[-1].get("voiceoverText") or "").strip().lower()
 
-    # Genuine content-based hook evaluation (do NOT award hook unconditionally)
+    # Genuine ML/structural hook evaluation (no hardcoded phrase list)
+    first_emotion = str(scenes[0].get("emotion") or (scenes[0].get("semantic_beat") or {}).get("emotional_intent") or "neutral").lower()
     hook_signals = (
         "?" in first_text
-        or bool(re.search(r"\b(what if|imagine|right now|never|stop|secret|most people|truth|actually|disappear|lying)\b", first_low))
-        or len(first_text.split()) <= 24
+        or first_emotion in ("curiosity", "suspense", "surprise", "fear", "excitement")
+        or len(first_text.split()) <= 20
     )
     has_hook = (roles[0] in ("hook", "tension", "shock") or purposes[0] == "hook") and hook_signals
 
@@ -114,7 +115,7 @@ def evaluate_narrative_and_pacing(scenes: list[dict[str, Any]]) -> dict[str, Any
     # Genuine payoff / resolution / CTA check
     has_payoff = (
         any(p in ("reveal", "twist", "resolution", "cta", "payoff", "ending") for p in purposes[-2:])
-        or bool(re.search(r"\b(actually|therefore|clear|means|try|save|follow|comment|survive|dependent|\?)\b", last_text))
+        or "?" in last_text
     )
 
     present: list[str] = []
