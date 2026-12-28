@@ -236,15 +236,15 @@ export async function cancelJob(jobId: string): Promise<GenerationJobRecord | nu
   const { aborted, killed } = await killJobProcesses(jobId);
   const mlUrl = getEnvUrl("VIDEO_INTELLIGENCE_API_URL");
   const mlToken = (getEnvVar("VIDEO_INTELLIGENCE_API_TOKEN") || "").trim();
-  const mlClientId = (getEnvVar("STUDIO_CLIENT_ID") || "reelforge-nextjs-studio").trim();
+  const mlClientId = (getEnvVar("STUDIO_CLIENT_ID") || "").trim();
   const mlClientToken = (getEnvVar("STUDIO_CLIENT_TOKEN") || "").trim();
-  if (mlUrl && mlToken) {
+  if (mlUrl && mlToken && mlClientId && mlClientToken) {
     fetch(`${mlUrl}/api/v1/cancel/${encodeURIComponent(cur.projectId || jobId)}`, {
       method: "POST",
       headers: {
         "X-Intelligence-Token": mlToken,
         "X-Client-Id": mlClientId,
-        ...(mlClientToken ? { "X-Client-Token": mlClientToken } : {}),
+        "X-Client-Token": mlClientToken,
       },
       signal: AbortSignal.timeout(1500),
     }).catch(() => {});

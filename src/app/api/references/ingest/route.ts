@@ -48,10 +48,10 @@ export async function POST(req: NextRequest) {
 
     const mlBase = getEnvUrl("VIDEO_INTELLIGENCE_API_URL");
     const mlToken = (getEnvVar("VIDEO_INTELLIGENCE_API_TOKEN") || "").trim();
-    const mlClientId = (getEnvVar("STUDIO_CLIENT_ID") || "reelforge-nextjs-studio").trim();
+    const mlClientId = (getEnvVar("STUDIO_CLIENT_ID") || "").trim();
     const mlClientToken = (getEnvVar("STUDIO_CLIENT_TOKEN") || "").trim();
 
-    if (mlBase && mlToken) {
+    if (mlBase && mlToken && mlClientId && mlClientToken) {
       try {
         const res = await fetch(`${mlBase.replace(/\/+$/, "")}/api/v1/references/ingest`, {
           method: "POST",
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
             "Content-Type": "application/json",
             "X-Intelligence-Token": mlToken,
             "X-Client-Id": mlClientId,
-            ...(mlClientToken ? { "X-Client-Token": mlClientToken } : {}),
+            "X-Client-Token": mlClientToken,
           },
           body: JSON.stringify({
             ref_id: refId,
