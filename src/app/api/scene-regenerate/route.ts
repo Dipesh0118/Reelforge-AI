@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readPublicVisualAsBase64 } from "@/lib/asset-store";
 import { requireAuth } from "@/lib/auth";
+import { evaluateGeneratedKeyframe } from "@/lib/media-generation-router";
 import { computeWordTimings } from "@/lib/rl-engine";
 import {
   ConcurrencyConflictError,
@@ -49,9 +51,10 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as {
       projectId?: string;
       sceneId?: string;
-      mode?: "visual" | "narration" | "animation" | "reorder" | "lock" | "update" | "export_profile" | "select_candidate" | "restore_visual";
+      mode?: "visual" | "narration" | "animation" | "reorder" | "lock" | "update" | "export_profile" | "select_candidate" | "restore_visual" | "retry_eval" | "manual_override";
       direction?: "up" | "down";
       candidateUrl?: string;
+      overrideReason?: string;
       volume?: number;
       muted?: boolean;
       headlineText?: string;
@@ -163,6 +166,8 @@ export async function POST(req: NextRequest) {
         originalGeneratedImageUrl: target.originalGeneratedImageUrl || target.generatedImageUrl || null,
         generatedImageUrl: pickedUrl,
         visualRankingStatus: nextPrimary.rankingStatus,
+        humanApprovedOverride: undefined,
+        approvalStatus: nextPrimary.rankingStatus === "ml_approved" ? "approved" : "awaiting_review",
         sceneImages: [nextPrimary, ...restSubs],
       };
     } else if (body.mode === "restore_visual") {
@@ -172,19 +177,56 @@ export async function POST(req: NextRequest) {
       scenes[sIdx] = {
         ...target,
         generatedImageUrl: target.originalGeneratedImageUrl,
+        humanApprovedOverride: undefined,
+        approvalStatus: "awaiting_review",
+      };
+    } else if (body.mode === "retry_eval") {
+      const b64 = readPublicVisualAsBase64(target.generatedImageUrl);
+      if (!b64) {
+        scenes[sIdx] = {
+          ...target,
+          visualRankingStatus: "not_evaluated",
+          approvalStatus: "awaiting_review",
+          humanApprovedOverride: undefined,
+        };
+      } else {
+        const rawB64 = b64.includes(",") ? b64.split(",", 2)[1] : b64;
+        const evalRes = await evaluateGeneratedKeyframe(Buffer.from(rawB64, "base64"), target);
+        const nextRank = evalRes.evaluated ? (evalRes.approved ? "ml_approved" : "rejected") : "not_evaluated";
+        scenes[sIdx] = {
+          ...target,
+          visualRankingStatus: nextRank,
+          approvalStatus: nextRank === "ml_approved" ? "approved" : "awaiting_review",
+          humanApprovedOverride: undefined,
+          mlDecision: target.mlDecision
+            ? { ...target.mlDecision, reason: `Re-evaluation: ${evalRes.reason}` }
+            : target.mlDecision,
+        };
+      }
+    } else if (body.mode === "manual_override") {
+      const reason = (body.overrideReason || "").trim();
+      if (reason.length < 4) {
+        return NextResponse.json({ error: "overrideReason (min 4 chars) is required for manual approval." }, { status: 400 });
+      }
+      scenes[sIdx] = {
+        ...target,
+        approvalStatus: "approved",
+        humanApprovedOverride: {
+          approvedBy: clientId || "creator",
+          reason,
+          timestamp: new Date().toISOString(),
+          assetUrl: target.generatedImageUrl || null,
+          originalRankingStatus: target.visualRankingStatus,
+        },
       };
     } else if (body.mode === "visual") {
       const refreshed = await regenerateSingleSceneVisual(target, project.title);
       scenes[sIdx] = {
         ...refreshed.scene,
         regenerationCount: (target.regenerationCount || 0) + 1,
-        approvalStatus: "approved",
-        humanApprovedOverride: {
-            approvedBy: clientId || "creator",
-            reason: "Targeted single-scene visual refresh",
-            timestamp: new Date().toISOString(),
-          },
-        };
+        humanApprovedOverride: undefined,
+        approvalStatus: refreshed.scene.visualRankingStatus === "ml_approved" ? "approved" : "awaiting_review",
+      };
       } else if (body.mode === "narration") {
         const nextText = (body.voiceoverText ?? target.voiceoverText).trim();
         const synth = await synthesizeSceneVoiceover({

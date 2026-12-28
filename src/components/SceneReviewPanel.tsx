@@ -239,9 +239,9 @@ export default function SceneReviewPanel({ project, onProjectUpdated }: SceneRev
   };
 
   const handleSceneOperation = async (
-    mode: "visual" | "narration" | "animation" | "reorder" | "lock" | "select_candidate" | "restore_visual" | "update",
+    mode: "visual" | "narration" | "animation" | "reorder" | "lock" | "select_candidate" | "restore_visual" | "update" | "retry_eval" | "manual_override",
     direction?: "up" | "down",
-    extra?: { candidateUrl?: string; volume?: number; muted?: boolean }
+    extra?: { candidateUrl?: string; overrideReason?: string; volume?: number; muted?: boolean }
   ) => {
     if (sceneBusy) return;
     setSceneBusy(mode);
@@ -824,6 +824,28 @@ export default function SceneReviewPanel({ project, onProjectUpdated }: SceneRev
 
           {/* Targeted Single-Scene Storyboard & Per-Layer Regen */}
           <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
+            <button
+              type="button"
+              disabled={Boolean(sceneBusy)}
+              onClick={() => handleSceneOperation("retry_eval")}
+              className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+            >
+              Retry Eval
+            </button>
+            {(scene.visualRankingStatus === "not_evaluated" || scene.visualRankingStatus === "rejected" || scene.visualRankingStatus === "failed") && (
+              <button
+                type="button"
+                disabled={Boolean(sceneBusy)}
+                onClick={() =>
+                  handleSceneOperation("manual_override", undefined, {
+                    overrideReason: preferenceNote.trim() || "Manually verified against scene narration",
+                  })
+                }
+                className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+              >
+                Approve Override
+              </button>
+            )}
             <button
               type="button"
               disabled={Boolean(sceneBusy)}

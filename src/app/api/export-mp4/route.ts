@@ -209,13 +209,19 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Gate 1b: Block export if any scene has an active rejected, failed, or un-evaluated visual without explicit human override
+    // Gate 1b: Block export if any scene has an active rejected, failed, or un-evaluated visual without valid asset-specific human override
+    const hasValidAssetOverride = (s: (typeof project.scenes)[number]): boolean => {
+      const ov = s.humanApprovedOverride;
+      if (!ov || !ov.reason?.trim()) return false;
+      if (ov.assetUrl && ov.assetUrl !== (s.generatedImageUrl || null)) return false;
+      return true;
+    };
     const unverifiedVisualScenes = project.scenes.filter(
       (s) =>
         (s.visualRankingStatus === "rejected" ||
           s.visualRankingStatus === "not_evaluated" ||
           s.visualRankingStatus === "failed") &&
-        !s.humanApprovedOverride
+        !hasValidAssetOverride(s)
     );
     if (unverifiedVisualScenes.length > 0 && !sceneOverrideReason) {
       return NextResponse.json(

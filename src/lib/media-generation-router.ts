@@ -1,9 +1,21 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import type { AssetRightsRecord, VideoScene } from "@/types/studio";
 
 const VISUALS_DIR = path.join(process.cwd(), "data", "private_media", "visuals");
+const AI_KEYFRAME_CACHE_FILE = path.join(process.cwd(), "data", "cache", "ai-keyframe-cache.json");
+const EVAL_VERSION = "vision_multidim_v2";
+const PREP_VERSION = "portrait_9_16_v1";
+
+export interface KeyframeEvalDimensions {
+  subjectMatch: boolean;
+  actionMatch: boolean;
+  visualQuality: boolean;
+  composition: boolean;
+  noTextArtifacts: boolean;
+}
 
 export interface GeneratedMediaResult {
   url: string;
@@ -15,6 +27,9 @@ export interface GeneratedMediaResult {
   height: number;
   evaluatorApproved: boolean;
   evaluatorReason: string;
+  evalDimensions?: KeyframeEvalDimensions;
+  contentHash?: string;
+  cacheHit?: boolean;
   rights: AssetRightsRecord;
 }
 
@@ -106,12 +121,12 @@ function buildStoryboardPrompt(
 }
 
 /**
- * Stage A Keyframe Relevance Evaluator (OpenAI Vision) before admitting a generated image to the timeline.
+ * Stage A Multi-Dimensional Keyframe Relevance & Quality Evaluator (OpenAI Vision).
  */
-async function evaluateGeneratedKeyframe(
+export async function evaluateGeneratedKeyframe(
   buf: Buffer,
   scene: VideoScene
-): Promise<{ approved: boolean; reason: string; evaluated: boolean }> {
+): Promise<{ approved: boolean; reason: string; evaluated: boolean; dimensions?: KeyframeEvalDimensions }> {
   const apiKey = getEnvVar("OPENAI_API_KEY");
   const baseUrl = getEnvUrl("OPENAI_API_BASE_URL") || "https://api.openai.com/v1";
   if (!apiKey) {
@@ -130,7 +145,7 @@ async function evaluateGeneratedKeyframe(
       body: JSON.stringify({
         model: "gpt-4o-mini",
         temperature: 0.1,
-        max_tokens: 140,
+        max_tokens: 180,
         messages: [
           {
             role: "user",
@@ -138,10 +153,9 @@ async function evaluateGeneratedKeyframe(
               {
                 type: "text",
                 text:
-                  `Evaluate if this 9:16 keyframe accurately depicts the scene: "${expected}". ` +
-                  `Narration: "${scene.voiceoverText}". ` +
-                  `Reject if it has garbled text, wrong subject, wrong action, or is a generic unrelated portrait. ` +
-                  `Reply ONLY JSON: {"approved": true|false, "reason": "short explanation"}`,
+                  `Evaluate this 9:16 keyframe for scene: "${expected}". Narration: "${scene.voiceoverText}". ` +
+                  `Check 5 dimensions separately and reply ONLY JSON: ` +
+                  `{"subjectMatch": bool, "actionMatch": bool, "visualQuality": bool, "composition": bool, "noTextArtifacts": bool, "approved": bool, "reason": "short explanation"}`,
               },
               {
                 type: "image_url",
@@ -159,17 +173,26 @@ async function evaluateGeneratedKeyframe(
     const s = raw.indexOf("{");
     const e = raw.lastIndexOf("}");
     if (s >= 0 && e > s) {
-      const parsed = JSON.parse(raw.slice(s, e + 1)) as { approved?: boolean; reason?: string };
+      const parsed = JSON.parse(raw.slice(s, e + 1)) as Partial<KeyframeEvalDimensions> & { approved?: boolean; reason?: string };
+      const dims: KeyframeEvalDimensions = {
+        subjectMatch: Boolean(parsed.subjectMatch ?? parsed.approved),
+        actionMatch: Boolean(parsed.actionMatch ?? parsed.approved),
+        visualQuality: Boolean(parsed.visualQuality ?? parsed.approved),
+        composition: Boolean(parsed.composition ?? parsed.approved),
+        noTextArtifacts: Boolean(parsed.noTextArtifacts ?? true),
+      };
+      const allPass = dims.subjectMatch && dims.actionMatch && dims.visualQuality && dims.composition && dims.noTextArtifacts;
       return {
-        approved: Boolean(parsed.approved),
-        reason: String(parsed.reason || (parsed.approved ? "Keyframe verified by Vision" : "Keyframe rejected by Vision")),
+        approved: Boolean(parsed.approved) && allPass,
+        reason: String(parsed.reason || (allPass ? "All 5 Vision dimensions passed" : "Failed one or more Vision quality dimensions")),
         evaluated: true,
+        dimensions: dims,
       };
     }
   } catch {
     // non-fatal
   }
-  return { approved: false, reason: "Vision evaluator parse failure", evaluated: false };
+  return { approved: false, reason: "Vision evaluator timed out or failed", evaluated: false };
 }
 
 async function callOpenAIImage(prompt: string): Promise<{ buf: Buffer; model: string } | null> {
@@ -262,8 +285,41 @@ export function shouldAllowAiGeneration(
   return false;
 }
 
+function readApprovedKeyframeCache(cacheKey: string): GeneratedMediaResult | null {
+  try {
+    if (!fs.existsSync(AI_KEYFRAME_CACHE_FILE)) return null;
+    const raw = JSON.parse(fs.readFileSync(AI_KEYFRAME_CACHE_FILE, "utf-8")) as Record<string, GeneratedMediaResult>;
+    const hit = raw[cacheKey];
+    if (!hit || !hit.evaluatorApproved || !hit.url || !hit.contentHash) return null;
+    const cleanSub = hit.url.split("?")[0].replace(/^\/+(?:api\/media|generated)\//, "");
+    const absPath = path.join(process.cwd(), "data", "private_media", cleanSub);
+    if (!fs.existsSync(absPath)) return null;
+    const actualHash = crypto.createHash("sha256").update(fs.readFileSync(absPath)).digest("hex");
+    if (actualHash !== hit.contentHash) return null;
+    return { ...hit, cacheHit: true };
+  } catch {
+    return null;
+  }
+}
+
+function writeApprovedKeyframeCache(cacheKey: string, result: GeneratedMediaResult): void {
+  if (!result.evaluatorApproved || !result.contentHash) return;
+  try {
+    const dir = path.dirname(AI_KEYFRAME_CACHE_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const raw = fs.existsSync(AI_KEYFRAME_CACHE_FILE)
+      ? (JSON.parse(fs.readFileSync(AI_KEYFRAME_CACHE_FILE, "utf-8")) as Record<string, GeneratedMediaResult>)
+      : {};
+    raw[cacheKey] = result;
+    const bounded = Object.fromEntries(Object.entries(raw).slice(-120));
+    fs.writeFileSync(AI_KEYFRAME_CACHE_FILE, JSON.stringify(bounded, null, 2), "utf-8");
+  } catch {
+    // non-fatal
+  }
+}
+
 /**
- * Storyboard-driven keyframe generator with dimension validation, Vision evaluation, and feedback-guided retry.
+ * Storyboard-driven keyframe generator with approved-only caching, dimension validation, Vision evaluation, and feedback-guided retry.
  */
 export async function generateSceneKeyframeWithRouter(
   scene: VideoScene,
@@ -272,6 +328,15 @@ export async function generateSceneKeyframeWithRouter(
   budgetState: { aiGenerationsUsed: number; maxAiGenerations?: number },
   stockFailed = false
 ): Promise<GeneratedMediaResult | null> {
+  const basePrompt = buildStoryboardPrompt(scene, videoTitle, 1);
+  const modelHint = getEnvVar("OPENAI_IMAGE_MODEL") || "gpt-image-1";
+  const cacheKey = crypto
+    .createHash("sha256")
+    .update(`${basePrompt}::${modelHint}::${EVAL_VERSION}::${PREP_VERSION}::${scene.referenceImageId || "none"}`)
+    .digest("hex");
+  const cachedApproved = readApprovedKeyframeCache(cacheKey);
+  if (cachedApproved) return cachedApproved;
+
   if (!shouldAllowAiGeneration(scene, budgetState, stockFailed)) return null;
   budgetState.aiGenerationsUsed += 1;
 
@@ -293,14 +358,15 @@ export async function generateSceneKeyframeWithRouter(
     if (!evalRes.evaluated || !evalRes.approved) {
       priorFeedback = evalRes.reason;
       if (attempt < 2) continue;
-      // Never admit an un-evaluated, timed-out, or rejected keyframe to the timeline
+      // Never admit or cache an un-evaluated, timed-out, or rejected keyframe
       return null;
     }
 
+    const contentHash = crypto.createHash("sha256").update(hit.buf).digest("hex");
     const url = saveGeneratedImageBytes(hit.buf, `${fileKey}_a${attempt}`, "png");
     const provider = openAiHit ? "openai_image" : "google_imagen";
     const termsVer = openAiHit ? "openai_api_terms_2026" : "google_cloud_terms_2026";
-    return {
+    const result: GeneratedMediaResult = {
       url,
       provider,
       model: hit.model,
@@ -310,8 +376,13 @@ export async function generateSceneKeyframeWithRouter(
       height: dims?.height || 1536,
       evaluatorApproved: true,
       evaluatorReason: evalRes.reason,
+      evalDimensions: evalRes.dimensions,
+      contentHash,
+      cacheHit: false,
       rights: buildGeneratedRights(provider, fileKey, termsVer),
     };
+    writeApprovedKeyframeCache(cacheKey, result);
+    return result;
   }
   return null;
 }

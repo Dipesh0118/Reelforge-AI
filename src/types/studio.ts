@@ -261,6 +261,8 @@ export interface VideoScene {
     approvedBy: string;
     reason: string;
     timestamp: string;
+    assetUrl?: string | null;
+    originalRankingStatus?: VisualRankingStatus;
   };
   lockedByUser?: boolean;
   assetRecord?: AssetRecord;
