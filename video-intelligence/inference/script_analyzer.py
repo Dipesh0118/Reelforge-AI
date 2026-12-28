@@ -125,18 +125,20 @@ def _extract_subjects_and_action(sentence: str, topic: str, visual_hint: str = "
     tokens = tokenize_semantic(f"{visual_hint} {sentence}".strip())
     visual_tokens = tokenize_semantic(visual_hint) if visual_hint else []
     topic_tokens = tokenize_semantic(topic)
-    picked: list[str] = []
-    for t in (visual_tokens or tokens):
-        if t not in picked:
-            picked.append(t)
-        if len(picked) >= 3:
-            break
-    if len(picked) < 2:
-        for t in tokens:
-            if t not in picked:
-                picked.append(t)
-            if len(picked) >= 3:
-                break
+    base_pool = list(dict.fromkeys((visual_tokens or tokens) + tokens))
+    if topic and len(base_pool) > 1:
+        # Rank candidate subjects by semantic similarity to topic + sentence meaning (no hardcoded noun lists)
+        scored = sorted(
+            base_pool[:10],
+            key=lambda tok: (
+                1.0 if tok in topic_tokens else 0.0,
+                compute_semantic_similarity(tok, f"{topic}. {sentence}"[:160])[0],
+            ),
+            reverse=True,
+        )
+        picked = scored[:3]
+    else:
+        picked = base_pool[:3]
     if not picked:
         picked = topic_tokens[:2] or ["visual_subject"]
 
