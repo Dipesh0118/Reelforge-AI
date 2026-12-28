@@ -999,7 +999,9 @@ class VideoIntelligenceEngine:
                         sb_clip = self.clip.infer(
                             {"text": f"{narration} {sb_kw}".strip(), "image_path": str(sb_path), "image_description": sb_kw}
                         )
-                        if sb_clip.get("distractor_mismatch") or float(sb_clip.get("clip_similarity", 60.0)) < 44.0:
+                        sb_payload = sb_clip.payload if hasattr(sb_clip, "payload") else (sb_clip if isinstance(sb_clip, dict) else {})
+                        sb_min_sim = 30.0 if has_ref_uri else 44.0
+                        if sb_payload.get("distractor_mismatch") or float(sb_payload.get("clip_similarity", 60.0)) < sb_min_sim:
                             failed_sub_indices.append(sb_idx)
                 finally:
                     if sb_tmp and sb_path and sb_path.exists():

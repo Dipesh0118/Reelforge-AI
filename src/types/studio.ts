@@ -296,6 +296,8 @@ export interface VideoScene {
     keywords: string;
     url: string;
     source: string;
+    startSec?: number;
+    endSec?: number;
     evaluated?: boolean;
     approved?: boolean;
     relevanceScore?: number;

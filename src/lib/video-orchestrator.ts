@@ -670,13 +670,13 @@ export async function executeOrchestratedGeneration(
             visualRankingStatus: "ml_approved",
             sceneImages: approvedTimed.map((a) => ({
               url: a.url,
-              keywords: a.ref.name,
+              keywords: scenes[idx].searchKeywords || scenes[idx].headlineText || a.ref.name,
               source: "user_reference",
               rankingStatus: "ml_approved",
             })),
             subBeatAssets: approvedTimed.map((a, sIdx) => ({
               subIndex: sIdx,
-              keywords: a.ref.name,
+              keywords: scenes[idx].searchKeywords || scenes[idx].headlineText || a.ref.name,
               url: a.url,
               source: "user_reference",
               evaluated: true,

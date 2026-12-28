@@ -83,6 +83,26 @@ function resolveSyncedSubBeat(
     return { subIdx: 0, subLocalT: localT, subSlotDur: scene.durationSec };
   }
 
+  // Respect explicit sub-beat timestamps when provided (e.g. timed reference images)
+  if (scene.subBeatAssets && scene.subBeatAssets.length === subCount) {
+    const hasExactTimes = scene.subBeatAssets.every(
+      (sb) => typeof sb.startSec === "number" && typeof sb.endSec === "number" && sb.endSec > sb.startSec
+    );
+    if (hasExactTimes) {
+      const globalT = (scene.startSec || 0) + localT;
+      let idx = scene.subBeatAssets.findIndex((sb) => globalT >= sb.startSec! && globalT < sb.endSec!);
+      if (idx === -1) {
+        idx = globalT < (scene.subBeatAssets[0].startSec || 0) ? 0 : scene.subBeatAssets.length - 1;
+      }
+      const active = scene.subBeatAssets[idx];
+      return {
+        subIdx: idx,
+        subLocalT: Math.max(0, globalT - active.startSec!),
+        subSlotDur: Math.max(0.35, active.endSec! - active.startSec!),
+      };
+    }
+  }
+
   // Split voiceover into spoken sentence clauses
   let clauses = scene.voiceoverText
     .split(/(?<=[.!?])\s+/)
@@ -717,7 +737,7 @@ export function renderFrameAtTime(
 
   // 3. Visual Subject: Local Reference Image OR Spoken-Word-Synced Multi-Image Cycling
   const refImg = scene.referenceImageId ? images[scene.referenceImageId] : undefined;
-  const subCount = !refImg && scene.sceneImages && scene.sceneImages.length > 1 ? scene.sceneImages.length : 1;
+  const subCount = scene.sceneImages && scene.sceneImages.length > 1 ? scene.sceneImages.length : 1;
   const { subIdx, subLocalT, subSlotDur } = resolveSyncedSubBeat(scene, localT, subCount);
   const subProgress = Math.min(1, subLocalT / Math.max(0.2, subSlotDur));
 
@@ -734,17 +754,19 @@ export function renderFrameAtTime(
       : undefined;
 
   const subjectImg =
-    refImg && refImg.complete && refImg.naturalWidth > 0
-      ? refImg
-      : indexedWebImg && indexedWebImg.complete && indexedWebImg.naturalWidth > 0
-        ? indexedWebImg
-        : undefined;
+    subCount > 1 && indexedWebImg && indexedWebImg.complete && indexedWebImg.naturalWidth > 0
+      ? indexedWebImg
+      : refImg && refImg.complete && refImg.naturalWidth > 0
+        ? refImg
+        : indexedWebImg && indexedWebImg.complete && indexedWebImg.naturalWidth > 0
+          ? indexedWebImg
+          : undefined;
 
   if (subjectImg) {
     const subjRatio = subjectImg.width / Math.max(1, subjectImg.height);
     const isUnsupportedWideRatio = subjRatio > 1.08;
 
-    if (scene.imageFitMode === "contain_ambient") {
+    if (scene.imageFitMode === "contain_ambient" && subjRatio > 0.72) {
       // Bright frosted ambient mirror backdrop (vibrant soft reflection of the image itself)
       ctx.save();
       ctx.filter = "blur(36px) brightness(0.92) saturate(1.12)";
