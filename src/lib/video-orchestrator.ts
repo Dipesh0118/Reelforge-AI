@@ -25,6 +25,7 @@ import {
   selectBestBanditArm,
 } from "@/lib/rl-engine";
 import { ARCHETYPE_PROFILES, deriveVisualAndPacingFromScript } from "@/lib/script-parser";
+import { extractStructuredScriptAndReferences } from "@/lib/structured-script-extractor";
 import { readDb, writeDb } from "@/lib/storage";
 import { buildCompactGenerationPrompt, computeGenerationHash, selectTopKCompactRules } from "@/lib/token-optimizer";
 import { attachWebVisualsToScenesWithAudit } from "@/lib/visual-fetcher";
@@ -299,63 +300,63 @@ export async function executeOrchestratedGeneration(
   const targetAudience = (params.targetAudience || "Creators & growth-minded viewers").trim();
   const captionPosition = params.captionPosition || "lower_safe";
   const captionSize = params.captionSize || "large";
-  const referenceImages = Array.isArray(params.referenceImages) ? params.referenceImages.slice(0, 6) : [];
+  const structured = extractStructuredScriptAndReferences(ideaOrScript);
+  const referenceImages = Array.isArray(params.referenceImages) ? params.referenceImages.slice(0, 16) : [];
   const voiceSpeed = Math.max(0.88, Math.min(1.12, Number(params.voiceSpeed) || 1.0));
 
   const db = readDb();
-  let archetype = classifyArchetype(ideaOrScript, instructions);
-  let effectiveInstructions = instructions || deriveVisualAndPacingFromScript(ideaOrScript, archetype);
+  let archetype = classifyArchetype(structured.cleanScriptForMl, instructions);
+  let effectiveInstructions = instructions || deriveVisualAndPacingFromScript(structured.cleanScriptForMl, archetype);
   let selectedArm = selectBestBanditArm(db.memory.arms, archetype);
   let voiceMood: VoiceMood = params.voiceMood || selectedArm.voiceMood;
   let captionStyle: CaptionStyle = params.captionStyle || selectedArm.captionStyle;
 
-  // Auto-extract inline "Image URL: https://..." / "Reference URL: https://..." from pasted scene blocks
-  const sceneBlockMatches = Array.from(
-    ideaOrScript.matchAll(
-      /(?:^|\n)\s*(?:#{1,3}\s*)?(?:\*{1,2})?SCENE\s+(\d+)[^\n]*\n([\s\S]*?)(?=(?:\n\s*(?:#{1,3}\s*)?(?:\*{1,2})?(?:SCENE\s+\d+|FINAL\s+SCENE)|$))/gi
-    )
-  );
-  if (sceneBlockMatches.length > 0) {
-    const urlToRef = new Map<string, ReferenceImage>();
-    for (const m of sceneBlockMatches) {
-      const sceneNum = Number(m[1]);
-      const blockBody = m[2] || "";
-      const urlMatch = /(?:Image|Reference)\s+URL\s*:\s*\n?\s*(https?:\/\/\S+)/i.exec(blockBody);
-      const url = urlMatch?.[1]?.trim();
-      if (!url) continue;
-      const existingRef = urlToRef.get(url);
-      if (existingRef) {
-        existingRef.mapping = {
-          mode: "SCENE",
-          sceneIds: Array.from(new Set([...(existingRef.mapping?.sceneIds || []), `scene_${sceneNum}`])),
-        };
-        continue;
-      }
-      if (referenceImages.length >= 6) continue;
-      const refId = `ref_inline_${Date.now().toString(36)}_${sceneNum}`;
-      try {
-        const ing = await callIngestReference({
-          refId,
-          sourceType: "URL",
-          sourceUrl: url,
-        });
-        if (ing.processingStatus === "READY" && ing.normalizedAssetUrl) {
-          const newRef: ReferenceImage = {
-            id: refId,
-            name: `Scene ${sceneNum} URL`,
-            mimeType: "image/jpeg",
-            role: "subject",
-            dataUrl: ing.normalizedAssetUrl,
-            normalizedAssetUrl: ing.normalizedAssetUrl,
-            processingStatus: "READY",
-            contentHash: ing.contentHash,
-            mapping: { mode: "SCENE", sceneIds: [`scene_${sceneNum}`] },
-          };
-          referenceImages.push(newRef);
-          urlToRef.set(url, newRef);
+  // Auto-ingest inline "Image URL:" or "REFERENCE IMAGES WITH EXACT TIMESTAMPS" entries
+  const sceneTimedRefs = new Map<number, Array<{ ref: ReferenceImage; startSec: number; endSec: number }>>();
+  if (structured.timedReferences.length > 0) {
+    const urlToIngested = new Map<string, ReferenceImage>();
+    for (const spec of structured.timedReferences) {
+      let refObj = urlToIngested.get(spec.url);
+      if (!refObj && referenceImages.length < 16) {
+        const refId = `ref_sc${spec.sceneNum}_im${spec.imageIndex}_${Date.now().toString(36)}`;
+        try {
+          const ing = await callIngestReference({
+            refId,
+            sourceType: "URL",
+            sourceUrl: spec.url,
+          });
+          if (ing.processingStatus === "READY" && ing.normalizedAssetUrl) {
+            refObj = {
+              id: refId,
+              name: `Scene ${spec.sceneNum} Image ${spec.imageIndex}`,
+              mimeType: "image/jpeg",
+              role: "subject",
+              dataUrl: ing.normalizedAssetUrl,
+              normalizedAssetUrl: ing.normalizedAssetUrl,
+              processingStatus: "READY",
+              contentHash: ing.contentHash,
+              mapping: {
+                mode: spec.endSec > spec.startSec ? "BOTH" : "SCENE",
+                sceneIds: [`scene_${spec.sceneNum}`],
+                ...(spec.endSec > spec.startSec ? { startTimeSec: spec.startSec, endTimeSec: spec.endSec } : {}),
+              },
+            };
+            referenceImages.push(refObj);
+            urlToIngested.set(spec.url, refObj);
+          }
+        } catch {
+          // non-fatal; standard pipeline continues
         }
-      } catch {
-        // non-fatal; standard pipeline continues
+      } else if (refObj) {
+        refObj.mapping = {
+          mode: "SCENE",
+          sceneIds: Array.from(new Set([...(refObj.mapping?.sceneIds || []), `scene_${spec.sceneNum}`])),
+        };
+      }
+      if (refObj) {
+        const list = sceneTimedRefs.get(spec.sceneNum) || [];
+        list.push({ ref: refObj, startSec: spec.startSec, endSec: spec.endSec });
+        sceneTimedRefs.set(spec.sceneNum, list);
       }
     }
   }
@@ -388,13 +389,10 @@ export async function executeOrchestratedGeneration(
   let mlFallbackReason: string | undefined;
   let modelVersion = health.activeModelVersion || "untrained-heuristic";
 
-  let scriptForMl = ideaOrScript
-    .replace(/\b(?:Image|Reference)\s+URL\s*:\s*\n?\s*https?:\/\/\S+/gi, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  const wordCount = ideaOrScript.split(/\s+/).filter(Boolean).length;
-  const hasExplicitScenes = /(?:^|\n)\s*(?:#+\s*)?scene\s*\d+/i.test(ideaOrScript);
-  let targetDurationSec: number | undefined = extractDurationSecondsFromText(ideaOrScript);
+  let scriptForMl = structured.cleanScriptForMl;
+  const wordCount = scriptForMl.split(/\s+/).filter(Boolean).length;
+  const hasExplicitScenes = /(?:^|\n)\s*(?:#+\s*)?scene\s*\d+/i.test(scriptForMl);
+  let targetDurationSec: number | undefined = structured.durationSec || extractDurationSecondsFromText(scriptForMl);
 
   // If user pasted a short topic/title in auto_expand mode, expand into a full timed script with Gemini first
   if (scriptMode === "auto_expand" && !hasExplicitScenes && wordCount < 35 && health.reachable) {
@@ -479,7 +477,7 @@ export async function executeOrchestratedGeneration(
     );
   }
 
-  let planTitle = mlAnalysis?.result.topic || "AI Short Concept";
+  let planTitle = structured.title || mlAnalysis?.result.topic || "AI Short Concept";
   let scenes: VideoScene[];
   let promptTokens = 0;
   let outputTokens = 0;
@@ -642,6 +640,61 @@ export async function executeOrchestratedGeneration(
       pushExecLog({ stage: "PLANNING", message: `Reference mapping conflict: ${conflict}` });
     }
     for (let idx = 0; idx < scenes.length; idx++) {
+      const timedList = sceneTimedRefs.get(idx + 1) || [];
+      if (timedList.length > 0) {
+        const approvedTimed: Array<{ ref: ReferenceImage; url: string; startSec: number; endSec: number }> = [];
+        for (const item of timedList) {
+          const valRes = await validateReferenceForScene(item.ref, scenes[idx]);
+          if (valRes.approved) {
+            const url = item.ref.normalizedAssetUrl || item.ref.dataUrl;
+            item.ref.processingStatus = "APPROVED";
+            item.ref.validationResult = {
+              accessible: true,
+              validFormat: true,
+              validDimensions: true,
+              normalized: Boolean(item.ref.normalizedAssetUrl),
+              relevant: true,
+              evaluationApproved: true,
+            };
+            approvedTimed.push({ ref: item.ref, url, startSec: item.startSec, endSec: item.endSec });
+          } else {
+            if (item.ref.processingStatus !== "NOT_READABLE") item.ref.processingStatus = "REJECTED";
+            item.ref.failureReason = valRes.reason;
+          }
+        }
+        if (approvedTimed.length > 0) {
+          scenes[idx] = {
+            ...scenes[idx],
+            referenceImageId: approvedTimed[0].ref.id,
+            generatedImageUrl: approvedTimed[0].url,
+            visualRankingStatus: "ml_approved",
+            sceneImages: approvedTimed.map((a) => ({
+              url: a.url,
+              keywords: a.ref.name,
+              source: "user_reference",
+              rankingStatus: "ml_approved",
+            })),
+            subBeatAssets: approvedTimed.map((a, sIdx) => ({
+              subIndex: sIdx,
+              keywords: a.ref.name,
+              url: a.url,
+              source: "user_reference",
+              evaluated: true,
+              approved: true,
+              startSec: a.startSec,
+              endSec: a.endSec,
+            })),
+          };
+          pushExecLog({
+            stage: "GENERATING",
+            sceneId: scenes[idx].id,
+            operation: "REUSE_REFERENCE",
+            message: `Mapped ${approvedTimed.length} timed reference image(s) to Scene #${idx + 1}.`,
+          });
+          continue;
+        }
+      }
+
       const mappedRefId = resolved.sceneToRefId.get(idx) || scenes[idx].referenceImageId;
       if (!mappedRefId) {
         scenes[idx] = { ...scenes[idx], referenceImageId: null };

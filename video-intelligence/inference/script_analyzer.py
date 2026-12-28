@@ -331,6 +331,13 @@ def segment_script_sentences(
     cleaned_input = re.sub(r"(?i)\b(?:Image|Reference)\s+URL\s*:\s*\n?\s*https?://\S+", "", cleaned_input)
     cleaned_input = re.sub(r"(?im)^\s*https?://\S+\s*$", "", cleaned_input)
     cleaned_input = re.sub(
+        r"\n\s*={3,}\s*\n\s*REFERENCE\s+IMAGES[\s\S]*$",
+        "",
+        cleaned_input,
+        flags=re.IGNORECASE,
+    )
+    cleaned_input = re.sub(r"(?im)^\s*(?:={3,}|FULL\s+SCRIPT|TITLE\s*:[^\n]*|DURATION\s*:[^\n]*|FORMAT\s*:[^\n]*|STYLE\s*:[^\n]*)\s*$", "", cleaned_input)
+    cleaned_input = re.sub(
         r"\n\s*(?:#{1,3}\s*)?(?:Mapping\s+instructions|What\s+you\s+should\s+verify|One\s+important\s+note:)[\s\S]*$",
         "",
         cleaned_input,
@@ -478,7 +485,13 @@ class ScriptIntelligenceAnalyzer:
         style: str = "cinematic_explainer",
     ) -> StandardScriptRepresentation:
         first_line = script_text.strip().splitlines()[0] if script_text.strip() else ""
-        inferred_topic = topic.strip() or re.sub(r"[#*]", "", first_line).strip()[:80] or "AI Video Story"
+        title_m = re.search(r"(?:^|\n)\s*TITLE\s*:\s*([^\n]+)", script_text, flags=re.I)
+        inferred_topic = (
+            (title_m.group(1).strip() if title_m else "")
+            or topic.strip()
+            or re.sub(r"[#*]", "", first_line).strip()[:80]
+            or "AI Video Story"
+        )
         segments = segment_script_sentences(script_text, base_dir=self.base_dir, m5=self.m5)
         if not segments:
             segments = [{"header": "SCENE 1", "narration": inferred_topic, "on_screen_text": inferred_topic.upper()[:36]}]
