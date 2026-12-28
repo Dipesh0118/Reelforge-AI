@@ -230,6 +230,38 @@ export function isOwnerAuthorized(recordOwner: string | undefined, callerClientI
  * and crashed/concurrent partial state recovers cleanly.
  * Explicitly migrates legacy single-user local records missing ownerClientId to STUDIO_CLIENT_ID when configured.
  */
+function toPrivateMediaUrl(url: string | null | undefined): string | null | undefined {
+  if (!url || !url.startsWith("/generated/")) return url;
+  return `/api/media/${url.slice("/generated/".length)}`;
+}
+
+function migrateProjectMediaUrls(proj: VideoProject): { proj: VideoProject; changed: boolean } {
+  let changed = false;
+  const scenes = (proj.scenes || []).map((sc) => {
+    const nextGenImg = toPrivateMediaUrl(sc.generatedImageUrl);
+    const nextAudio = toPrivateMediaUrl(sc.audioUrl);
+    if (nextGenImg !== sc.generatedImageUrl || nextAudio !== sc.audioUrl) changed = true;
+    const nextSceneImgs = (sc.sceneImages || []).map((im) => {
+      const u = toPrivateMediaUrl(im.url);
+      if (u !== im.url) changed = true;
+      return u !== im.url ? { ...im, url: u || "" } : im;
+    });
+    const nextSubBeats = (sc.subBeatAssets || []).map((sb) => {
+      const u = toPrivateMediaUrl(sb.url);
+      if (u !== sb.url) changed = true;
+      return u !== sb.url ? { ...sb, url: u || "" } : sb;
+    });
+    return {
+      ...sc,
+      generatedImageUrl: nextGenImg,
+      audioUrl: nextAudio,
+      sceneImages: nextSceneImgs,
+      subBeatAssets: nextSubBeats,
+    };
+  });
+  return { proj: changed ? { ...proj, scenes } : proj, changed };
+}
+
 export function reconcileProjectsStartup(): { indexed: number } {
   ensureDirs();
   const defaultLocalOwner = (getEnvVar("STUDIO_CLIENT_ID") || "").trim() || undefined;
@@ -240,10 +272,19 @@ export function reconcileProjectsStartup(): { indexed: number } {
   for (const f of files) {
     try {
       const fullPath = path.join(PROJECTS_DIR, f);
-      const proj = JSON.parse(fs.readFileSync(fullPath, "utf-8")) as VideoProject;
+      let proj = JSON.parse(fs.readFileSync(fullPath, "utf-8")) as VideoProject;
       if (proj?.id) {
+        let dirty = false;
         if (!proj.ownerClientId && defaultLocalOwner) {
           proj.ownerClientId = defaultLocalOwner;
+          dirty = true;
+        }
+        const migrated = migrateProjectMediaUrls(proj);
+        if (migrated.changed) {
+          proj = migrated.proj;
+          dirty = true;
+        }
+        if (dirty) {
           atomicWriteJson(fullPath, proj);
         }
         rebuilt.push({

@@ -129,7 +129,10 @@ export async function loadSceneAudioBuffers(
     project.scenes.map(async (scene) => {
       if (!scene.audioUrl) return;
       try {
-        const res = await fetch(scene.audioUrl);
+        const safeUrl = scene.audioUrl.startsWith("/generated/")
+          ? `/api/media/${scene.audioUrl.slice("/generated/".length)}`
+          : scene.audioUrl;
+        const res = await fetch(safeUrl);
         if (!res.ok) return;
         const arr = await res.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arr);

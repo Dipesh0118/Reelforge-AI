@@ -131,7 +131,9 @@ export default function VideoStudioPlayer({
       if (scene.generatedImageUrl) {
         const img = new Image();
         img.crossOrigin = "anonymous";
-        img.src = scene.generatedImageUrl;
+        img.src = scene.generatedImageUrl.startsWith("/generated/")
+          ? `/api/media/${scene.generatedImageUrl.slice("/generated/".length)}`
+          : scene.generatedImageUrl;
         img.onload = redraw;
         nextMap[scene.id] = img;
       }
@@ -139,7 +141,9 @@ export default function VideoStudioPlayer({
         if (!item.url) return;
         const subImg = new Image();
         subImg.crossOrigin = "anonymous";
-        subImg.src = item.url;
+        subImg.src = item.url.startsWith("/generated/")
+          ? `/api/media/${item.url.slice("/generated/".length)}`
+          : item.url;
         subImg.onload = redraw;
         nextMap[`${scene.id}::${subIdx}`] = subImg;
       });
