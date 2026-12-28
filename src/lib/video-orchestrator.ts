@@ -388,7 +388,10 @@ export async function executeOrchestratedGeneration(
   let mlFallbackReason: string | undefined;
   let modelVersion = health.activeModelVersion || "untrained-heuristic";
 
-  let scriptForMl = ideaOrScript;
+  let scriptForMl = ideaOrScript
+    .replace(/\b(?:Image|Reference)\s+URL\s*:\s*\n?\s*https?:\/\/\S+/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   const wordCount = ideaOrScript.split(/\s+/).filter(Boolean).length;
   const hasExplicitScenes = /(?:^|\n)\s*(?:#+\s*)?scene\s*\d+/i.test(ideaOrScript);
   let targetDurationSec: number | undefined = extractDurationSecondsFromText(ideaOrScript);

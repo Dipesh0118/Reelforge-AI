@@ -328,7 +328,7 @@ def segment_script_sentences(
     # Clean embedded passage wrapper noise, markdown citation links, and Reference URL lines
     cleaned_input = re.sub(r"^\s*\[[^\]]+\]\(https?://[^)]+\)\s*$", "", raw_script, flags=re.MULTILINE)
     cleaned_input = re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", cleaned_input)
-    cleaned_input = re.sub(r"(?im)^\s*(?:Image|Reference)\s+URL\s*:\s*\n?\s*https?://\S+\s*$", "", cleaned_input)
+    cleaned_input = re.sub(r"(?i)\b(?:Image|Reference)\s+URL\s*:\s*\n?\s*https?://\S+", "", cleaned_input)
     cleaned_input = re.sub(r"(?im)^\s*https?://\S+\s*$", "", cleaned_input)
     cleaned_input = re.sub(
         r"\n\s*(?:#{1,3}\s*)?(?:Mapping\s+instructions|What\s+you\s+should\s+verify|One\s+important\s+note:)[\s\S]*$",
@@ -365,6 +365,7 @@ def segment_script_sentences(
                 raw_vo,
                 flags=re.I,
             )
+            raw_vo = re.sub(r"(?i)\b(?:Image|Reference)\s+URL\s*:\s*https?://\S+", "", raw_vo)
             narration = re.sub(r"\s+", " ", raw_vo).strip().strip('"“”')
 
             raw_vis = vis_m.group(1) if vis_m else ""

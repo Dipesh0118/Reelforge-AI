@@ -531,7 +531,7 @@ function stripMarkdownLinksAndCitations(raw: string): string {
   return raw
     .replace(/^\s*\[[^\]]+\]\(https?:\/\/[^)]+\)\s*$/gim, "")
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, "$1")
-    .replace(/^\s*(?:Image|Reference)\s+URL\s*:\s*\n?\s*https?:\/\/\S+\s*$/gim, "")
+    .replace(/\b(?:Image|Reference)\s+URL\s*:\s*\n?\s*https?:\/\/\S+/gi, "")
     .replace(/^\s*https?:\/\/\S+\s*$/gim, "")
     .replace(/\n\s*(?:#{1,3}\s*)?(?:Mapping\s+instructions|What\s+you\s+should\s+verify|One\s+important\s+note:)[\s\S]*$/i, "")
     .replace(/\n{3,}/g, "\n\n");
@@ -539,6 +539,7 @@ function stripMarkdownLinksAndCitations(raw: string): string {
 
 function cleanVoiceoverDelivery(text: string): string {
   const strippedDirectives = text
+    .replace(/\b(?:Image|Reference)\s+URL\s*:\s*https?:\/\/\S+/gi, "")
     .replace(/\s*\*{0,2}(?:Visual(?:s|\s+direction)?|Animation(?:\s+direction)?|On-screen text|End\s+with\s+text|Production\s+Instructions?)\*{0,2}\s*:[\s\S]*$/i, "")
     .trim();
   return cleanMarkdownEscapes(strippedDirectives)
