@@ -64,6 +64,55 @@ export interface ReferenceImage {
   matchReason?: string;
 }
 
+export type VisualRankingStatus = "ml_approved" | "deterministic_fallback" | "not_evaluated" | "rejected";
+
+export type VisualStrategy =
+  | "stock_photo"
+  | "stock_video"
+  | "generated_image"
+  | "generated_video"
+  | "motion_graphic"
+  | "infographic"
+  | "diagram"
+  | "ui_demo"
+  | "kinetic_typography"
+  | "canvas_animation";
+
+export interface VisualCandidate {
+  id: string;
+  url: string;
+  provider: string;
+  keywords?: string;
+  sourcePage?: string;
+  attribution?: string;
+  license?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+  semanticScore?: number;
+  compositionScore?: number;
+  aestheticScore?: number;
+  continuityScore?: number;
+  hardPass?: boolean;
+  rankingStatus: VisualRankingStatus;
+  selectionReason?: string;
+  rejectionReasons?: string[];
+  rights?: AssetRightsRecord;
+}
+
+export interface AudioTimelineItem {
+  id: string;
+  type: "voice" | "music" | "sfx" | "ambience";
+  startTime: number;
+  duration: number;
+  source: string;
+  volume: number;
+  muted: boolean;
+  fadeIn?: number;
+  fadeOut?: number;
+  sceneId?: string;
+}
+
 export interface VoiceDirection {
   mood: "curious" | "suspenseful" | "excited" | "calm" | "serious";
   energy: number;
@@ -105,12 +154,17 @@ export interface VideoScene {
   referenceBlendMode?: "hero_cutout" | "full_scene" | "pip_card" | "style_palette";
   imageFitMode?: "cover" | "contain_ambient";
   generatedImageUrl?: string | null;
+  originalGeneratedImageUrl?: string | null;
+  visualStrategy?: VisualStrategy;
+  visualRankingStatus?: VisualRankingStatus;
+  visualCandidates?: VisualCandidate[];
   sceneImages?: Array<{
     url: string;
     keywords: string;
     source: string;
     motif?: ExplainerMotif;
     preferCanvasDiagram?: boolean;
+    rankingStatus?: VisualRankingStatus;
     attribution?: { photographerName: string; photographerUrl: string; sourceName: string };
     rights?: AssetRightsRecord;
     mlFeedback?: {
@@ -122,6 +176,8 @@ export interface VideoScene {
   }>;
   audioUrl?: string | null;
   audioDurationSec?: number;
+  volume?: number;
+  muted?: boolean;
   palette: [string, string, string];
   animation: AnimationPreset;
   motionIntensity: number; // 0.5 - 2.0
@@ -136,6 +192,8 @@ export interface VideoScene {
     visualMetaphor: string;
     transitionIntent: string;
     estimatedSpeechSec: number;
+    emotionalIntent?: string;
+    informationDensity?: number;
   };
   alignmentMetadata?: {
     alignmentSource: "EDGE_TTS_VTT" | "MACOS_SAY_ESTIMATED" | "HEURISTIC";
@@ -231,6 +289,14 @@ export interface CanonicalTimeline {
   fps: 30;
   totalDurationSec: number;
   brandProfile: BrandProfile;
+  audioTimeline?: AudioTimelineItem[];
+  timingValidation?: {
+    valid: boolean;
+    requestedTargetSec?: number;
+    totalSceneDurationSec: number;
+    totalNarrationDurationSec: number;
+    conflictMessage?: string;
+  };
   events: Array<{
     sceneIndex: number;
     sceneId: string;
@@ -240,6 +306,8 @@ export interface CanonicalTimeline {
     headlineText: string;
     voiceoverText: string;
     audioUrl?: string | null;
+    volume?: number;
+    muted?: boolean;
     sfx: SfxCue;
     transitionIn: TransitionType;
     subBeats: Array<{

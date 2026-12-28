@@ -30,6 +30,31 @@ _RENDER_LOCK = threading.Lock()
 _ACTIVE_RENDER_PROCS: dict[str, set[subprocess.Popen[Any]]] = {}
 _CANCELLED_RENDER_IDS: set[str] = set()
 
+AUDIO_MIX_CONFIG: dict[str, float] = {
+    "max_atempo": 1.14,
+    "min_atempo": 0.88,
+    "sidechain_threshold": 0.025,
+    "sidechain_ratio": 6.0,
+    "sidechain_attack_ms": 60.0,
+    "sidechain_release_ms": 420.0,
+    "target_lufs": -16.0,
+    "fade_out_sec": 0.55,
+}
+
+
+def _probe_audio_duration(audio_path: Path) -> float | None:
+    """Measure actual WAV/audio duration without trusting metadata alone."""
+    try:
+        if audio_path.suffix.lower() == ".wav":
+            with wave.open(str(audio_path), "rb") as wf:
+                frames = wf.getnframes()
+                rate = wf.getframerate()
+                if rate > 0:
+                    return round(frames / float(rate), 3)
+    except Exception:
+        pass
+    return None
+
 
 class RenderCancelledError(RuntimeError):
     """Raised cleanly when a render job is cancelled mid-flight."""
@@ -1078,19 +1103,26 @@ def _render_project_to_mp4_locked(
                 writer.write(cv2.cvtColor(hud_rgb, cv2.COLOR_RGB2BGR))
                 total_frames += 1
 
-            # Build normalized per-scene vocal chunk matching exact scene duration `dur`
+            # Build normalized per-scene vocal chunk matching exact scene duration `dur` without truncating speech
             audio_src = _resolve_public_path(base_dir, sc.get("audioUrl"))
+            scene_muted = bool(sc.get("muted", False))
+            scene_vol = max(0.0, min(1.5, float(sc.get("volume", 1.0) or 1.0)))
             seg_wav = tmp_dir / f"seg_{idx:03d}.wav"
-            if audio_src is not None:
+            if audio_src is not None and not scene_muted:
+                actual_audio_dur = _probe_audio_duration(audio_src)
                 tempo_filter = ""
-                if content_scale < 0.99:
-                    # Gentle tempo cap (<= 1.14x) so speech never sounds rushed or robotic
-                    atempo_val = min(1.14, max(0.88, 1.0 / content_scale))
+                if actual_audio_dur is not None and actual_audio_dur > dur:
+                    needed_ratio = actual_audio_dur / max(0.5, dur)
+                    atempo_val = min(AUDIO_MIX_CONFIG["max_atempo"], max(AUDIO_MIX_CONFIG["min_atempo"], needed_ratio))
                     tempo_filter = f"atempo={atempo_val:.4f},"
+                elif content_scale < 0.99:
+                    atempo_val = min(AUDIO_MIX_CONFIG["max_atempo"], max(AUDIO_MIX_CONFIG["min_atempo"], 1.0 / content_scale))
+                    tempo_filter = f"atempo={atempo_val:.4f},"
+                vol_filter = f"volume={scene_vol:.2f}," if abs(scene_vol - 1.0) > 0.01 else ""
                 subprocess.run(
                     [
                         ffmpeg_exe, "-y", "-i", str(audio_src),
-                        "-af", f"{tempo_filter}apad=whole_dur={dur:.3f},loudnorm=I=-16:TP=-1.5:LRA=9",
+                        "-af", f"{tempo_filter}{vol_filter}apad=whole_dur={dur:.3f},loudnorm=I=-16:TP=-1.5:LRA=9",
                         "-t", f"{dur:.3f}",
                         "-ar", "44100", "-ac", "2", str(seg_wav),
                     ],
@@ -1163,13 +1195,21 @@ def _render_project_to_mp4_locked(
         mixed_raw_wav = tmp_dir / "mixed_raw.wav"
         mixed_wav = tmp_dir / "mixed_audio.wav"
         # Voice-driven sidechain ducking: music lowers automatically during speech and rises during pauses
+        sc_filter = (
+            "[0:a]asplit=2[v_sc][v_mix];"
+            f"[1:a][v_sc]sidechaincompress=threshold={AUDIO_MIX_CONFIG['sidechain_threshold']:.3f}"
+            f":ratio={AUDIO_MIX_CONFIG['sidechain_ratio']:.1f}"
+            f":attack={AUDIO_MIX_CONFIG['sidechain_attack_ms']:.0f}"
+            f":release={AUDIO_MIX_CONFIG['sidechain_release_ms']:.0f}:makeup=1[bg_ducked];"
+            "[v_mix][bg_ducked]amix=inputs=2:duration=first:dropout_transition=2[out]"
+        )
         sc_res = subprocess.run(
             [
                 ffmpeg_exe, "-y",
                 "-i", str(voice_wav),
                 "-i", str(bed_wav),
                 "-filter_complex",
-                "[0:a]asplit=2[v_sc][v_mix];[1:a][v_sc]sidechaincompress=threshold=0.025:ratio=6:attack=60:release=420:makeup=1[bg_ducked];[v_mix][bg_ducked]amix=inputs=2:duration=first:dropout_transition=2[out]",
+                sc_filter,
                 "-map", "[out]", "-ar", "44100", "-ac", "2", str(mixed_raw_wav),
             ],
             stdout=subprocess.DEVNULL,

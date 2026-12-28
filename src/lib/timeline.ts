@@ -1,5 +1,5 @@
 import { readBrandProfile } from "@/lib/brand-profile";
-import type { BrandProfile, CanonicalTimeline, PlatformTarget, VideoProject, VideoScene } from "@/types/studio";
+import type { AudioTimelineItem, BrandProfile, CanonicalTimeline, PlatformTarget, VideoProject, VideoScene } from "@/types/studio";
 
 export const EXPORT_PLATFORM_PROFILES: Record<
   PlatformTarget,
@@ -197,6 +197,83 @@ export function verifyPreviewExportParity(
   };
 }
 
+export function validateTimelineBudget(
+  scenes: VideoScene[],
+  requestedTargetSec?: number
+): NonNullable<CanonicalTimeline["timingValidation"]> {
+  const totalSceneDurationSec = Number(
+    scenes.reduce((acc, sc) => acc + Math.max(0, Number(sc.durationSec || 0)), 0).toFixed(2)
+  );
+  const totalNarrationDurationSec = Number(
+    scenes
+      .reduce((acc, sc) => acc + Math.max(0, Number(sc.audioDurationSec || sc.semanticBeat?.estimatedSpeechSec || 0)), 0)
+      .toFixed(2)
+  );
+  const marginSec = Number((scenes.length * 0.1).toFixed(2));
+  const fitsSpeech = totalSceneDurationSec + 0.05 >= totalNarrationDurationSec + marginSec;
+  const exceedsTarget =
+    typeof requestedTargetSec === "number" && requestedTargetSec > 0 && totalSceneDurationSec > requestedTargetSec + 2.5;
+
+  let conflictMessage: string | undefined;
+  if (!fitsSpeech) {
+    conflictMessage = `Total scene duration (${totalSceneDurationSec}s) is shorter than narration + safety margin (${(totalNarrationDurationSec + marginSec).toFixed(2)}s).`;
+  } else if (exceedsTarget) {
+    conflictMessage = `Actual narration pacing (${totalSceneDurationSec}s) exceeds requested target (${requestedTargetSec}s); scenes were preserved without cutting spoken words.`;
+  }
+
+  return {
+    valid: fitsSpeech,
+    requestedTargetSec,
+    totalSceneDurationSec,
+    totalNarrationDurationSec,
+    conflictMessage,
+  };
+}
+
+export function buildAudioTimeline(project: VideoProject, brand: BrandProfile): AudioTimelineItem[] {
+  const items: AudioTimelineItem[] = [];
+  for (const sc of project.scenes) {
+    if (sc.audioUrl) {
+      items.push({
+        id: `voice_${sc.id}`,
+        type: "voice",
+        startTime: Number(sc.startSec.toFixed(2)),
+        duration: Number(Math.max(0.5, sc.audioDurationSec || sc.durationSec).toFixed(2)),
+        source: sc.audioUrl,
+        volume: typeof sc.volume === "number" ? Math.max(0, Math.min(1.5, sc.volume)) : 1.0,
+        muted: Boolean(sc.muted),
+        sceneId: sc.id,
+      });
+    }
+    if (sc.sfx && sc.sfx !== "none") {
+      items.push({
+        id: `sfx_${sc.id}`,
+        type: "sfx",
+        startTime: Number(sc.startSec.toFixed(2)),
+        duration: sc.sfx === "riser" ? 0.55 : 0.35,
+        source: `procedural_sfx:${sc.sfx}`,
+        volume: 0.28,
+        muted: Boolean(sc.muted),
+        sceneId: sc.id,
+      });
+    }
+  }
+  if (brand.musicEnabled && project.musicMood !== "none" && project.totalDurationSec > 0.5) {
+    items.push({
+      id: `music_${project.id}`,
+      type: "music",
+      startTime: 0,
+      duration: Number(project.totalDurationSec.toFixed(2)),
+      source: `procedural_bed:${project.musicMood}`,
+      volume: 0.22,
+      muted: false,
+      fadeIn: 0.8,
+      fadeOut: 0.6,
+    });
+  }
+  return items;
+}
+
 export function buildCanonicalTimeline(
   project: VideoProject,
   brandOverride?: BrandProfile
@@ -209,6 +286,8 @@ export function buildCanonicalTimeline(
     fps: 30,
     totalDurationSec: Number(project.totalDurationSec.toFixed(2)),
     brandProfile: brand,
+    audioTimeline: buildAudioTimeline(project, brand),
+    timingValidation: validateTimelineBudget(project.scenes),
     events: project.scenes.map((sc) => ({
       sceneIndex: sc.index,
       sceneId: sc.id,
@@ -218,6 +297,8 @@ export function buildCanonicalTimeline(
       headlineText: sc.headlineText,
       voiceoverText: sc.voiceoverText,
       audioUrl: sc.audioUrl,
+      volume: typeof sc.volume === "number" ? sc.volume : 1.0,
+      muted: Boolean(sc.muted),
       sfx: sc.sfx,
       transitionIn: sc.transitionIn || brand.transitionStyle,
       subBeats: computeSceneSubBeats(sc, brand),

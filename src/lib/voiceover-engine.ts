@@ -88,6 +88,8 @@ export interface VoiceSynthesisResult {
   wordTimings?: WordTiming[];
   alignmentSource?: "edge_tts_vtt" | "acoustic_energy_weighted";
   alignmentGranularity?: "PHRASE" | "ESTIMATED";
+  alignmentConfidence?: number;
+  timingStatus?: "phrase_aligned" | "estimated";
   cueCount?: number;
 }
 
@@ -170,11 +172,11 @@ function formatConversationalText(text: string): string {
   return text
     .replace(/\\([.*_~`!#+\-()[\]{}>|\\])/g, "$1")
     .replace(/\\/g, "")
-    .replace(/\.\.\./g, ", ")
-    .replace(/[—–]/g, ", ")
-    .replace(/\?\s+/g, "?  ")
-    .replace(/\.\s+/g, ".  ")
-    .replace(/\s{3,}/g, "  ")
+    .replace(/\s*\.\.\.\s*/g, "... ")
+    .replace(/\s*[—–]\s*/g, " — ")
+    .replace(/\?\s+/g, "? ")
+    .replace(/\.\s+/g, ". ")
+    .replace(/\s{2,}/g, " ")
     .trim();
 }
 
@@ -267,6 +269,8 @@ export async function synthesizeSceneVoiceover(params: {
             wordTimings: vttTimings.length > 0 ? vttTimings : undefined,
             alignmentSource: vttTimings.length > 0 ? "edge_tts_vtt" : "acoustic_energy_weighted",
             alignmentGranularity: vttTimings.length > 0 ? "PHRASE" : "ESTIMATED",
+            alignmentConfidence: vttTimings.length > 0 ? 0.84 : 0.45,
+            timingStatus: vttTimings.length > 0 ? "phrase_aligned" : "estimated",
             cueCount: vttTimings.length,
           };
         }
@@ -279,6 +283,8 @@ export async function synthesizeSceneVoiceover(params: {
           wordTimings: vttTimings.length > 0 ? vttTimings : undefined,
           alignmentSource: vttTimings.length > 0 ? "edge_tts_vtt" : "acoustic_energy_weighted",
           alignmentGranularity: vttTimings.length > 0 ? "PHRASE" : "ESTIMATED",
+          alignmentConfidence: vttTimings.length > 0 ? 0.84 : 0.45,
+          timingStatus: vttTimings.length > 0 ? "phrase_aligned" : "estimated",
           cueCount: vttTimings.length,
         };
       }

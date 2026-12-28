@@ -110,11 +110,25 @@ class SceneRepresentation(BaseModel):
     factual_claims: list[dict[str, Any]] = Field(default_factory=list)
     confidence: float = Field(default=0.8, ge=0.0, le=1.0)
     rationale: str = ""
-    narrative_purpose: str = "build"
+    narrative_purpose: Literal[
+        "hook",
+        "context",
+        "explanation",
+        "example",
+        "escalation",
+        "reveal",
+        "proof",
+        "resolution",
+        "cta",
+        "build",
+    ] = "build"
     core_concept: str = ""
     visual_metaphor: str = ""
     transition_intent: str = ""
     estimated_speech_sec: float = 4.0
+    emotional_intent: str = "curiosity"
+    information_density: float = Field(default=0.5, ge=0.0, le=1.0)
+    visual_intent_detail: dict[str, Any] = Field(default_factory=dict)
     voice_direction: dict[str, Any] = Field(default_factory=dict)
 
 

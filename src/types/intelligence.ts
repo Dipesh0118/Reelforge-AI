@@ -39,6 +39,11 @@ export interface SceneVisualPlan {
   subject: string;
   secondary_subject?: string | null;
   action: string;
+  environment?: string;
+  visual_strategy?: string;
+  literal_visual?: string;
+  metaphorical_visual?: string;
+  continuity_requirements?: string[];
   camera: string;
   camera_motion: string;
   composition: string;
@@ -102,6 +107,8 @@ export interface SceneOperationDecision {
     visual_metaphor: string;
     transition_intent: string;
     estimated_speech_sec: number;
+    emotional_intent?: string;
+    information_density?: number;
   };
   voice_direction?: {
     mood: "curious" | "suspenseful" | "excited" | "calm" | "serious";

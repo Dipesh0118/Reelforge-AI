@@ -239,6 +239,15 @@ function buildScenesFromMlPlan(
       referenceImageId: refId,
       referenceBlendMode: blendMode,
       generatedImageUrl: null,
+      visualStrategy:
+        (dec.visual_plan.visual_strategy as VideoScene["visualStrategy"]) ||
+        (dec.visual_plan.visual_type === "ui_demonstration"
+          ? "ui_demo"
+          : dec.visual_plan.visual_type === "diagram_animation"
+            ? "diagram"
+            : dec.visual_plan.visual_type === "motion_graphic"
+              ? "canvas_animation"
+              : "stock_photo"),
       palette: defaultPalette,
       animation: mappedAnim,
       motionIntensity: idx === 0 ? 1.25 : 1.05,
@@ -254,6 +263,8 @@ function buildScenesFromMlPlan(
             visualMetaphor: dec.semantic_beat.visual_metaphor,
             transitionIntent: dec.semantic_beat.transition_intent,
             estimatedSpeechSec: dec.semantic_beat.estimated_speech_sec,
+            emotionalIntent: dec.semantic_beat.emotional_intent,
+            informationDensity: dec.semantic_beat.information_density,
           }
         : undefined,
       mlDecision: dec,

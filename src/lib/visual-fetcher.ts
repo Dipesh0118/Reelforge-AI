@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import type { AssetRightsRecord, VideoScene } from "@/types/studio";
+import type { AssetRightsRecord, VideoScene, VisualCandidate, VisualRankingStatus } from "@/types/studio";
 import { readPublicVisualAsBase64 } from "@/lib/asset-store";
 import { getEnvUrl, getEnvVar } from "@/lib/env-loader";
 import { callRankVisualCandidates } from "@/lib/intelligence-client";
@@ -238,7 +238,30 @@ function getTitleAnchorWord(videoTitle?: string): string {
  * querying high-quality real photography sources (flickr, stocksnap, rawpixel, nappy, woc_tech, justtakeitfree)
  * and only including nasa/spacex when the query explicitly involves space topics.
  */
-export type VisualRankingStatus = "ml_approved" | "deterministic_fallback" | "not_evaluated" | "rejected";
+export type { VisualRankingStatus };
+
+function deterministicFallbackRank<T extends { url: string; searchText: string; isPortrait?: boolean }>(
+  pool: T[],
+  queryWords: string[]
+): Array<{ item: T; score: number; reason: string }> {
+  const seen = new Set<string>();
+  return pool
+    .map((item) => {
+      const text = (item.searchText || "").toLowerCase();
+      const matched = queryWords.filter((w) => w.length > 2 && text.includes(w.toLowerCase()));
+      const relScore = queryWords.length > 0 ? Math.round((matched.length / queryWords.length) * 65) : 35;
+      const portraitBonus = item.isPortrait ? 15 : 0;
+      const dupPenalty = !item.url || seen.has(item.url) ? -40 : 0;
+      if (item.url) seen.add(item.url);
+      const score = Math.max(0, Math.min(85, relScore + portraitBonus + dupPenalty));
+      return {
+        item,
+        score,
+        reason: `Deterministic fallback (ML offline): ${matched.length}/${Math.max(1, queryWords.length)} query terms matched${item.isPortrait ? ", portrait fit" : ""}`,
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+}
 
 async function rankPoolWithMl<T extends { url: string; searchText: string; isPortrait?: boolean }>(
   scene: VideoScene,
@@ -316,16 +339,17 @@ async function rankPoolWithMl<T extends { url: string; searchText: string; isPor
       feedbackByUrl,
     };
   } catch {
-    for (const item of pool) {
-      feedbackByUrl.set(item.url, {
-        mlScore: 0,
+    const fallbackRanked = deterministicFallbackRank(pool, queryWords);
+    for (const entry of fallbackRanked) {
+      feedbackByUrl.set(entry.item.url, {
+        mlScore: entry.score,
         hardPass: false,
-        reason: "ML ranker unavailable; candidate not evaluated",
+        reason: `${entry.reason} — not ML-verified`,
         rejectedCount: 0,
-        rankingStatus: "not_evaluated",
+        rankingStatus: "deterministic_fallback",
       });
     }
-    return { ordered: pool, rankingStatus: "not_evaluated", feedbackByUrl };
+    return { ordered: fallbackRanked.map((e) => e.item), rankingStatus: "deterministic_fallback", feedbackByUrl };
   }
 }
 
@@ -891,6 +915,8 @@ async function fetchOneQueryVisual(
   source: string;
   motif?: VideoScene["motif"];
   preferCanvasDiagram?: boolean;
+  rankingStatus?: VisualRankingStatus;
+  candidates?: VisualCandidate[];
   attribution?: { photographerName: string; photographerUrl: string; sourceName: string };
   rights?: AssetRightsRecord;
   mlFeedback?: { mlScore: number; hardPass: boolean; reason: string; rejectedCount: number };
@@ -947,7 +973,7 @@ async function fetchOneQueryVisual(
   if (pixabayRes.status === "fulfilled" && pixabayRes.value) crossPool.push(pixabayRes.value);
   if (openverseRes.status === "fulfilled" && openverseRes.value) crossPool.push(openverseRes.value);
 
-  if (crossPool.length > 1) {
+  if (crossPool.length >= 1) {
     const queryWords = toPhotoSearchQuery(query).split(/\s+/).filter(Boolean);
     const rankedCross = await rankPoolWithMl(
       scene,
@@ -962,17 +988,33 @@ async function fetchOneQueryVisual(
     );
     const best = rankedCross.ordered[0] || crossPool[0];
     const fb = rankedCross.feedbackByUrl.get(best.url);
+    const candidates: VisualCandidate[] = crossPool.map((c, idx) => {
+      const cFb = rankedCross.feedbackByUrl.get(c.url);
+      return {
+        id: `${fileKey}_cand_${idx}`,
+        url: c.url,
+        provider: c.source,
+        keywords: c.keywords,
+        attribution: (c as { attribution?: { photographerName?: string } }).attribution?.photographerName,
+        license: c.rights?.license,
+        semanticScore: cFb?.mlScore,
+        hardPass: cFb?.hardPass,
+        rankingStatus: cFb?.rankingStatus || rankedCross.rankingStatus,
+        selectionReason: cFb?.reason,
+        rejectionReasons: cFb && !cFb.hardPass ? [cFb.reason] : undefined,
+        rights: c.rights,
+      };
+    });
     return {
       ...best,
+      rankingStatus: fb?.rankingStatus || rankedCross.rankingStatus,
+      candidates,
       mlFeedback: fb
         ? { mlScore: fb.mlScore, hardPass: fb.hardPass, reason: fb.reason, rejectedCount: fb.rejectedCount }
         : undefined,
       motif: subMotif,
       preferCanvasDiagram: false,
     };
-  }
-  if (crossPool.length === 1) {
-    return { ...crossPool[0], motif: subMotif, preferCanvasDiagram: false };
   }
 
   // Retry once with concrete core topic phrase if multi-word scene query had 0 hits (e.g. "human brain")
@@ -1046,7 +1088,10 @@ async function fetchSingleSceneVisual(
     source: string;
     motif?: VideoScene["motif"];
     preferCanvasDiagram?: boolean;
+    rankingStatus?: VisualRankingStatus;
+    candidates?: VisualCandidate[];
     attribution?: { photographerName: string; photographerUrl: string; sourceName: string };
+    rights?: AssetRightsRecord;
     mlFeedback?: { mlScore: number; hardPass: boolean; reason: string; rejectedCount: number };
   }> = [];
 
@@ -1061,15 +1106,46 @@ async function fetchSingleSceneVisual(
       subIdx,
       videoTitle
     );
-    fetchedImages.push(hit);
+    fetchedImages.push(hit as (typeof fetchedImages)[number]);
   }
 
   const firstRealUrl = fetchedImages.find((f) => Boolean(f.url))?.url || null;
+  const allCandidates: VisualCandidate[] = [];
+  const seenCandUrls = new Set<string>();
+  for (const fi of fetchedImages) {
+    for (const c of fi.candidates || []) {
+      if (c.url && !seenCandUrls.has(c.url)) {
+        seenCandUrls.add(c.url);
+        allCandidates.push(c);
+      }
+    }
+    if (fi.url && !seenCandUrls.has(fi.url)) {
+      seenCandUrls.add(fi.url);
+      allCandidates.push({
+        id: `${scene.id}_cand_${allCandidates.length}`,
+        url: fi.url,
+        provider: fi.source,
+        keywords: fi.keywords,
+        attribution: fi.attribution?.photographerName,
+        license: fi.rights?.license,
+        semanticScore: fi.mlFeedback?.mlScore,
+        hardPass: fi.mlFeedback?.hardPass,
+        rankingStatus: fi.rankingStatus || "not_evaluated",
+        selectionReason: fi.mlFeedback?.reason,
+        rights: fi.rights,
+      });
+    }
+  }
+  const primaryStatus: VisualRankingStatus =
+    fetchedImages[0]?.rankingStatus || (firstRealUrl ? "deterministic_fallback" : "not_evaluated");
 
   return {
     scene: {
       ...scene,
       generatedImageUrl: firstRealUrl,
+      originalGeneratedImageUrl: scene.originalGeneratedImageUrl || firstRealUrl,
+      visualRankingStatus: primaryStatus,
+      visualCandidates: allCandidates.slice(0, 8),
       sceneImages: fetchedImages,
     },
     source: fetchedImages.map((f) => f.source).join("+"),

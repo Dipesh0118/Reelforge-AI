@@ -49,8 +49,11 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as {
       projectId?: string;
       sceneId?: string;
-      mode?: "visual" | "narration" | "animation" | "reorder" | "lock" | "update" | "export_profile";
+      mode?: "visual" | "narration" | "animation" | "reorder" | "lock" | "update" | "export_profile" | "select_candidate" | "restore_visual";
       direction?: "up" | "down";
+      candidateUrl?: string;
+      volume?: number;
+      muted?: boolean;
       headlineText?: string;
       voiceoverText?: string;
       visualPrompt?: string;
@@ -143,6 +146,33 @@ export async function POST(req: NextRequest) {
       const tmp = scenes[swapIdx];
       scenes[swapIdx] = target;
       scenes[sIdx] = tmp;
+    } else if (body.mode === "select_candidate" && body.candidateUrl) {
+      const pickedUrl = body.candidateUrl.trim();
+      const candidate = (target.visualCandidates || []).find((c) => c.url === pickedUrl);
+      const existingSub = (target.sceneImages || []).find((im) => im.url === pickedUrl);
+      const nextPrimary = {
+        url: pickedUrl,
+        keywords: candidate?.keywords || existingSub?.keywords || target.searchKeywords || target.headlineText,
+        source: candidate?.provider || existingSub?.source || "selected_candidate",
+        rankingStatus: candidate?.rankingStatus || existingSub?.rankingStatus || target.visualRankingStatus,
+        rights: candidate?.rights || existingSub?.rights,
+      };
+      const restSubs = (target.sceneImages || []).filter((im) => im.url !== pickedUrl);
+      scenes[sIdx] = {
+        ...target,
+        originalGeneratedImageUrl: target.originalGeneratedImageUrl || target.generatedImageUrl || null,
+        generatedImageUrl: pickedUrl,
+        visualRankingStatus: nextPrimary.rankingStatus,
+        sceneImages: [nextPrimary, ...restSubs],
+      };
+    } else if (body.mode === "restore_visual") {
+      if (!target.originalGeneratedImageUrl) {
+        return NextResponse.json({ error: "No original visual recorded to restore" }, { status: 400 });
+      }
+      scenes[sIdx] = {
+        ...target,
+        generatedImageUrl: target.originalGeneratedImageUrl,
+      };
     } else if (body.mode === "visual") {
       const refreshed = await regenerateSingleSceneVisual(target, project.title);
       scenes[sIdx] = {
@@ -265,6 +295,8 @@ export async function POST(req: NextRequest) {
           audioDurationSec: nextAudioDur,
           durationSec: nextDur,
           wordTimings: nextTimings,
+          volume: body.volume !== undefined ? Math.max(0, Math.min(1.5, Number(body.volume))) : target.volume,
+          muted: body.muted !== undefined ? Boolean(body.muted) : target.muted,
         };
 
         if (body.refreshVisual) {

@@ -88,13 +88,41 @@ def evaluate_narrative_and_pacing(scenes: list[dict[str, Any]]) -> dict[str, Any
         }
 
     roles = [str(sc.get("scene_role") or sc.get("beatType") or "build").lower() for sc in scenes]
+    purposes = [
+        str((sc.get("semantic_beat") or sc.get("semanticBeat") or {}).get("narrative_purpose") or (sc.get("semantic_beat") or sc.get("semanticBeat") or {}).get("narrativePurpose") or r).lower()
+        for sc, r in zip(scenes, roles)
+    ]
+    first_text = str(scenes[0].get("narration") or scenes[0].get("voiceoverText") or "").strip()
+    first_low = first_text.lower()
+    last_text = str(scenes[-1].get("narration") or scenes[-1].get("voiceoverText") or "").strip().lower()
+
+    # Genuine content-based hook evaluation (do NOT award hook unconditionally)
+    hook_signals = (
+        "?" in first_text
+        or bool(re.search(r"\b(what if|imagine|right now|never|stop|secret|most people|truth|actually|disappear|lying)\b", first_low))
+        or len(first_text.split()) <= 24
+    )
+    has_hook = (roles[0] in ("hook", "tension", "shock") or purposes[0] == "hook") and hook_signals
+
+    # Genuine context & logical development check (not just len(scenes) >= 3)
+    mid_purposes = set(purposes[1:-1] if len(scenes) > 2 else purposes)
+    has_context_dev = len(scenes) >= 2 and (
+        bool(mid_purposes & {"context", "explanation", "example", "proof", "escalation", "scientific_explanation", "build"})
+        or any(len(str(sc.get("narration") or sc.get("voiceoverText") or "").split()) >= 6 for sc in scenes[1:])
+    )
+
+    # Genuine payoff / resolution / CTA check
+    has_payoff = (
+        any(p in ("reveal", "twist", "resolution", "cta", "payoff", "ending") for p in purposes[-2:])
+        or bool(re.search(r"\b(actually|therefore|clear|means|try|save|follow|comment|survive|dependent|\?)\b", last_text))
+    )
+
     present: list[str] = []
-    if any(r in ("hook", "tension", "shock") for r in roles[:1]) or roles:
+    if has_hook:
         present.append("hook")
-    if len(scenes) >= 3:
+    if has_context_dev:
         present.append("context_development")
-    last_text = str(scenes[-1].get("narration") or scenes[-1].get("voiceoverText") or "").lower()
-    if any(r in ("reveal", "cta", "payoff", "ending") for r in roles[-1:]) or "?" in last_text or "follow" in last_text or "comment" in last_text:
+    if has_payoff:
         present.append("payoff_cta")
 
     missing = [s for s in ("hook", "context_development", "payoff_cta") if s not in present]

@@ -239,8 +239,9 @@ export default function SceneReviewPanel({ project, onProjectUpdated }: SceneRev
   };
 
   const handleSceneOperation = async (
-    mode: "visual" | "narration" | "animation" | "reorder" | "lock",
-    direction?: "up" | "down"
+    mode: "visual" | "narration" | "animation" | "reorder" | "lock" | "select_candidate" | "restore_visual" | "update",
+    direction?: "up" | "down",
+    extra?: { candidateUrl?: string; volume?: number; muted?: boolean }
   ) => {
     if (sceneBusy) return;
     setSceneBusy(mode);
@@ -254,6 +255,7 @@ export default function SceneReviewPanel({ project, onProjectUpdated }: SceneRev
           sceneId: scene.id,
           mode,
           direction,
+          ...(extra || {}),
         }),
       });
       const data = (await res.json()) as { project?: VideoProject; error?: string };
@@ -537,8 +539,34 @@ export default function SceneReviewPanel({ project, onProjectUpdated }: SceneRev
                     ? `/api/media/${scene.audioUrl.slice("/generated/".length)}`
                     : scene.audioUrl
                 }
-                className="h-7 max-w-[240px]"
+                className="h-7 max-w-[220px]"
               />
+              <button
+                type="button"
+                disabled={Boolean(sceneBusy)}
+                onClick={() => handleSceneOperation("update", undefined, { muted: !scene.muted })}
+                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                  scene.muted
+                    ? "border-rose-500/40 bg-rose-500/20 text-rose-200"
+                    : "border-white/15 bg-white/5 text-slate-300"
+                }`}
+              >
+                {scene.muted ? "Muted" : "Mute"}
+              </button>
+              <label className="flex items-center gap-1 text-[10px] text-slate-400">
+                Vol
+                <input
+                  type="range"
+                  min={0}
+                  max={1.5}
+                  step={0.05}
+                  value={typeof scene.volume === "number" ? scene.volume : 1.0}
+                  onChange={(e) =>
+                    handleSceneOperation("update", undefined, { volume: Number(e.target.value) })
+                  }
+                  className="h-1 w-14 accent-cyan-400"
+                />
+              </label>
               {scene.voiceDirection && (
                 <span className="text-[10px] text-cyan-200">
                   {scene.voiceDirection.mood} • energy {scene.voiceDirection.energy}/100 ({scene.voiceDirection.deliveryNote})
@@ -554,8 +582,21 @@ export default function SceneReviewPanel({ project, onProjectUpdated }: SceneRev
           )}
           {(scene.sceneImages || []).filter((im) => im.url).length > 0 && (
             <div className="space-y-1">
-              <div className="text-[10px] font-semibold text-slate-400">
-                Scene Visual Candidates ({(scene.sceneImages || []).filter((im) => im.url).length})
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-slate-400">
+                <span>
+                  Scene Visual Candidates ({(scene.sceneImages || []).filter((im) => im.url).length})
+                  {scene.visualRankingStatus ? ` • ${scene.visualRankingStatus}` : ""}
+                </span>
+                {scene.originalGeneratedImageUrl && scene.generatedImageUrl !== scene.originalGeneratedImageUrl && (
+                  <button
+                    type="button"
+                    disabled={Boolean(sceneBusy)}
+                    onClick={() => handleSceneOperation("restore_visual")}
+                    className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200 hover:bg-amber-500/20"
+                  >
+                    Restore Original
+                  </button>
+                )}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(scene.sceneImages || [])
@@ -567,18 +608,21 @@ export default function SceneReviewPanel({ project, onProjectUpdated }: SceneRev
                       : im.url;
                     const isPrimary = scene.generatedImageUrl === im.url;
                     return (
-                      <div
+                      <button
                         key={`${im.url}-${cIdx}`}
-                        title={`${im.source}: ${im.keywords}`}
-                        className={`relative overflow-hidden rounded border ${
-                          isPrimary ? "border-neon ring-1 ring-neon/60" : "border-white/15 opacity-80"
+                        type="button"
+                        disabled={Boolean(sceneBusy)}
+                        onClick={() => handleSceneOperation("select_candidate", undefined, { candidateUrl: im.url })}
+                        title={`Click to use ${im.source}: ${im.keywords}`}
+                        className={`relative overflow-hidden rounded border text-left transition ${
+                          isPrimary ? "border-neon ring-1 ring-neon/60" : "border-white/15 opacity-80 hover:opacity-100"
                         }`}
                       >
                         <img src={imgSrc} alt={im.keywords} className="h-12 w-9 object-cover" />
                         <span className="block truncate bg-black/70 px-1 text-[8px] text-slate-200 max-w-[42px]">
                           {im.source.replace(/_/g, " ")}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
               </div>

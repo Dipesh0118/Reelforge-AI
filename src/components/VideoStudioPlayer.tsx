@@ -243,13 +243,14 @@ export default function VideoStudioPlayer({
           const offsetInsideScene = Math.max(0, startOffset - scene.startSec);
 
           const buf = buffers.get(scene.id);
-          if (buf) {
+          if (buf && !scene.muted) {
             const playDur = Math.min(buf.duration - offsetInsideScene, scene.durationSec - offsetInsideScene);
             if (playDur > 0.02) {
               const src = ctx.createBufferSource();
               src.buffer = buf;
               const gain = ctx.createGain();
-              gain.gain.value = 1.05;
+              const sceneVol = typeof scene.volume === "number" ? Math.max(0, Math.min(1.5, scene.volume)) : 1.0;
+              gain.gain.value = 1.05 * sceneVol;
               src.connect(gain);
               gain.connect(vocalBus);
               src.start(nowAudio + relStart, Math.max(0, offsetInsideScene), playDur);
@@ -257,7 +258,7 @@ export default function VideoStudioPlayer({
             }
           }
 
-          if (offsetInsideScene < 0.12 && scene.sfx !== "none") {
+          if (!scene.muted && offsetInsideScene < 0.12 && scene.sfx !== "none") {
             triggerSfx(ctx, ctx.destination, scene.sfx, nowAudio + relStart);
           }
         });
@@ -848,6 +849,55 @@ export default function VideoStudioPlayer({
             <span className="text-slate-200">&ldquo;{currentScene.voiceoverText}&rdquo;</span>
           </div>
         )}
+
+        {/* Pre-Export Final Review Checklist */}
+        {project && project.scenes.length > 0 && (() => {
+          const allVisualsValid = project.scenes.every((s) => Boolean(s.generatedImageUrl || s.preferCanvasDiagram || s.motif));
+          const noRejectedActive = project.scenes.every((s) => s.visualRankingStatus !== "rejected");
+          const mlEvaluatedAll = project.scenes.every((s) => s.visualRankingStatus === "ml_approved");
+          const anyEvaluated = project.scenes.some((s) => Boolean(s.visualRankingStatus && s.visualRankingStatus !== "not_evaluated"));
+          const allAudioPresent = project.scenes.every((s) => Boolean(s.audioUrl) || Boolean(s.muted));
+          const noTruncation = project.scenes.every(
+            (s) => !s.audioDurationSec || s.audioDurationSec <= s.durationSec * 1.14 + 0.15
+          );
+          const rightsOk = project.scenes.every(
+            (s) => !s.sceneImages?.some((im) => im.rights?.status === "NON_COMMERCIAL_RESTRICTED")
+          );
+          const durationOk = effectiveTotalDuration <= 90;
+          const checks: Array<{ label: string; state: "passed" | "warning" | "failed" | "not_evaluated"; detail: string }> = [
+            { label: "Visuals", state: allVisualsValid ? "passed" : "failed", detail: allVisualsValid ? "All scenes have visuals" : "Missing scene visual" },
+            { label: "No Rejected", state: noRejectedActive ? "passed" : "failed", detail: noRejectedActive ? "No rejected visual active" : "Rejected visual active" },
+            { label: "ML Ranking", state: mlEvaluatedAll ? "passed" : anyEvaluated ? "warning" : "not_evaluated", detail: mlEvaluatedAll ? "ML verified" : anyEvaluated ? "Mixed/fallback ranking" : "Not evaluated" },
+            { label: "Narration Audio", state: allAudioPresent ? "passed" : "warning", detail: allAudioPresent ? "All audio tracks present" : "Missing scene audio" },
+            { label: "No Truncation", state: noTruncation ? "passed" : "warning", detail: noTruncation ? "Speech fits scene" : "Narration exceeds 1.14x" },
+            { label: "Licensing", state: rightsOk ? "passed" : "failed", detail: rightsOk ? "Rights verified" : "Non-commercial restriction" },
+            { label: "Duration", state: durationOk ? "passed" : "warning", detail: `${effectiveTotalDuration.toFixed(1)}s` },
+          ];
+          return (
+            <div className="rounded-lg border border-white/10 bg-black/30 p-2 text-[10px]">
+              <div className="mb-1.5 font-semibold text-slate-300">Final Review Checklist</div>
+              <div className="flex flex-wrap gap-1.5">
+                {checks.map((ck) => (
+                  <span
+                    key={ck.label}
+                    title={ck.detail}
+                    className={`rounded px-2 py-0.5 font-semibold ${
+                      ck.state === "passed"
+                        ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                        : ck.state === "warning"
+                          ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                          : ck.state === "failed"
+                            ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                            : "bg-slate-700/60 text-slate-300 border border-white/10"
+                    }`}
+                  >
+                    {ck.label}: {ck.state.replace("_", " ")}
+                  </span>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Scene Beat Strip */}
         <div className="grid grid-cols-2 gap-1.5 pt-1 sm:grid-cols-4">

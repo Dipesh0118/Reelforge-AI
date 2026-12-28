@@ -216,16 +216,43 @@ def segment_script_sentences(raw_script: str) -> list[dict[str, Any]]:
 
     cleaned = re.sub(r"^#[^\n]*\n+|\*\*[^:\n]+:\*\*[^\n]*\n?", "", raw_script, flags=re.MULTILINE).strip()
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", cleaned) if len(s.strip()) > 6]
+    if not sentences:
+        return []
+
+    # Semantic beat grouping for unstructured prose:
+    # Merge consecutive sentences that continue the same explanatory/context beat,
+    # while breaking into a new beat on contrast/reveal/hook/CTA shifts or word budget > 32.
+    _SHIFT_RX = re.compile(
+        r"^(?:but|however|yet|suddenly|meanwhile|instead|actually|what if|imagine|try this|here'?s (?:the|why|how)|now|finally|so|therefore)\b",
+        re.I,
+    )
+    beats: list[str] = []
+    buf: list[str] = []
+    for s in sentences:
+        if not buf:
+            buf.append(s)
+            continue
+        buf_words = sum(len(x.split()) for x in buf)
+        s_words = len(s.split())
+        is_shift = bool(_SHIFT_RX.search(s)) or ("?" in buf[-1] and not "?" in s)
+        if is_shift or (buf_words + s_words > 32) or len(buf) >= 2:
+            beats.append(" ".join(buf))
+            buf = [s]
+        else:
+            buf.append(s)
+    if buf:
+        beats.append(" ".join(buf))
+
     return [
         {
             "header": f"SCENE {i+1}",
-            "narration": s,
+            "narration": b,
             "visual_direction": "",
             "on_screen_text": "",
             "end_screen_text": "",
             "duration_sec": None,
         }
-        for i, s in enumerate(sentences[:12])
+        for i, b in enumerate(beats[:12])
     ]
 
 
@@ -308,11 +335,23 @@ class ScriptIntelligenceAnalyzer:
                 "proof": ("example", {"mood": "curious", "energy": 74, "pace": 1.0, "pauseBeforeMs": 100, "pauseAfterMs": 180, "deliveryNote": "Conversational, concrete proof"}),
                 "cta": ("cta", {"mood": "calm", "energy": 76, "pace": 0.99, "pauseBeforeMs": 150, "pauseAfterMs": 200, "deliveryNote": "Friendly, natural takeaway"}),
             }
-            narrative_purpose, vdir_base = purpose_map.get(
-                role,
-                ("escalation" if emotion in (EmotionLabel.FEAR, EmotionLabel.SUSPENSE) else "context",
-                 {"mood": "curious", "energy": 72, "pace": 0.99, "pauseBeforeMs": 100, "pauseAfterMs": 180, "deliveryNote": "Conversational, engaging pacing"}),
-            )
+            if role in purpose_map:
+                narrative_purpose, vdir_base = purpose_map[role]
+            elif idx == 1 and not flags["contains_factual_claim"]:
+                narrative_purpose, vdir_base = (
+                    "context",
+                    {"mood": "curious", "energy": 73, "pace": 1.0, "pauseBeforeMs": 80, "pauseAfterMs": 160, "deliveryNote": "Establish relatable context cleanly"},
+                )
+            elif idx == total - 1 and role != "cta":
+                narrative_purpose, vdir_base = (
+                    "resolution",
+                    {"mood": "calm", "energy": 75, "pace": 0.98, "pauseBeforeMs": 160, "pauseAfterMs": 220, "deliveryNote": "Measured, satisfying resolution"},
+                )
+            else:
+                narrative_purpose, vdir_base = (
+                    "escalation" if emotion in (EmotionLabel.FEAR, EmotionLabel.SUSPENSE) else "explanation",
+                    {"mood": "curious", "energy": 72, "pace": 0.99, "pauseBeforeMs": 100, "pauseAfterMs": 180, "deliveryNote": "Conversational, engaging pacing"},
+                )
             emph_tokens = [w for w in tokenize_semantic(narration)[:3]]
             voice_dir = {**vdir_base, "emphasis": emph_tokens}
             core_concept = f"{primary_subj.replace('_', ' ')}: {action.replace('_', ' ')}"
@@ -326,6 +365,67 @@ class ScriptIntelligenceAnalyzer:
                 if idx < total - 2
                 else ("Deliver payoff" if idx == total - 2 else "Close with memorable CTA")
             )
+
+            # Information density & structured visual intent (subject + action + environment + strategy)
+            wc_beat = max(1, len(narration.split()))
+            sem_tokens = tokenize_semantic(narration)
+            info_density = round(
+                min(
+                    1.0,
+                    max(
+                        0.2,
+                        (len(set(sem_tokens)) / wc_beat) * 0.65
+                        + (0.2 if flags["contains_factual_claim"] else 0.0)
+                        + (0.15 if flags["contains_statistics"] else 0.0),
+                    ),
+                ),
+                2,
+            )
+            env_hint = (
+                "dark cinematic space"
+                if any(k in f"{narration} {visual_dir}".lower() for k in ("space", "earth", "sun", "orbit", "star"))
+                else ("modern urban street" if any(k in f"{narration} {visual_dir}".lower() for k in ("city", "street", "traffic", "crowd")) else "clean contemporary setting")
+            )
+            cam_shot = "extreme_close_up" if role == "hook" else "medium_dynamic"
+            cam_motion = "rapid_zoom" if role == "hook" else "smooth_push"
+            lighting_mood = "vibrant_luminous" if "dark" not in style.lower() else "low_key_cinematic"
+            visual_strategy = (
+                "diagram"
+                if primary_cat == VisualCategory.SCIENTIFIC_VIS
+                else (
+                    "infographic"
+                    if primary_cat == VisualCategory.INFOGRAPHIC
+                    else (
+                        "ui_demo"
+                        if primary_cat == VisualCategory.UI_DEMO
+                        else (
+                            "kinetic_typography"
+                            if primary_cat == VisualCategory.MOTION_TYPOGRAPHY
+                            else (
+                                "canvas_animation"
+                                if primary_cat in (VisualCategory.ANIMATION_2D, VisualCategory.METAPHORICAL_ANIMATION, VisualCategory.OPTICAL_ILLUSION)
+                                else "stock_photo"
+                            )
+                        )
+                    )
+                )
+            )
+            visual_intent_detail = {
+                "subject": primary_subj.replace("_", " "),
+                "action": action.replace("_", " "),
+                "environment": env_hint,
+                "secondary_subject": sec_subj.replace("_", " ") if sec_subj else None,
+                "shot_type": cam_shot,
+                "camera_intent": cam_motion,
+                "lighting": lighting_mood,
+                "visual_strategy": visual_strategy,
+                "literal_visual": visual_dir or f"{primary_subj.replace('_', ' ')} in {env_hint}",
+                "metaphorical_visual": visual_metaphor,
+                "continuity_requirements": [
+                    f"maintain {lighting_mood} lighting",
+                    "preserve visual tone across cuts",
+                ],
+            }
 
             conf = round(0.5 * float(m4_pred["confidence"]) + 0.5 * float(m5_pred["confidence"]), 3)
             rationale = (
@@ -372,6 +472,9 @@ class ScriptIntelligenceAnalyzer:
                     visual_metaphor=visual_metaphor,
                     transition_intent=transition_intent,
                     estimated_speech_sec=est_speech,
+                    emotional_intent=emotion.value,
+                    information_density=info_density,
+                    visual_intent_detail=visual_intent_detail,
                     voice_direction=voice_dir,
                 )
             )
@@ -379,11 +482,15 @@ class ScriptIntelligenceAnalyzer:
         char_profile = extract_character_profile(script_text, inferred_topic)
         continuity_profile = {
             "character_identity": char_profile.get("character_description") or f"Consistent presenter/subject for '{inferred_topic[:48]}'",
+            "clothing": "Consistent subject attire when human presenter appears",
             "environment": "Cohesive real-world & cinematic setting",
             "lighting": "vibrant_luminous" if "dark" not in style.lower() else "dramatic_volumetric",
             "color_palette": ["#e0f2fe", "#38bdf8", "#0284c7"] if "dark" not in style.lower() else ["#0b1120", "#1e3a8a", "#38bdf8"],
+            "visual_style": style,
             "camera_progression": [s.camera for s in scenes[:6]],
+            "spatial_continuity": "Progressive framing from hook close-up to contextual wide and payoff close-up",
             "recurring_objects": recurring_objects[:5],
+            "stock_identity_note": "Stock photos cannot guarantee identical person identity across unrelated sources; prioritize environment/palette continuity.",
         }
         return StandardScriptRepresentation(
             video_id=f"vid_{uuid.uuid4().hex[:8]}",
