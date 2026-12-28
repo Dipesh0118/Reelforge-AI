@@ -52,6 +52,27 @@ export const EXPLAINER_MOTIFS = [
 
 export type ExplainerMotif = (typeof EXPLAINER_MOTIFS)[number];
 
+export type ReferenceProcessingStatus =
+  | "PENDING"
+  | "FETCHING"
+  | "PROCESSING"
+  | "NORMALIZING"
+  | "READY"
+  | "APPROVED"
+  | "NOT_READABLE"
+  | "REJECTED"
+  | "FAILED"
+  | "MANUAL_REVIEW"
+  | "USED"
+  | "IGNORED";
+
+export interface ReferenceMapping {
+  sceneIds: string[];
+  startTimeSec?: number;
+  endTimeSec?: number;
+  mode: "SCENE" | "TIMESTAMP" | "BOTH" | "AUTO";
+}
+
 export interface ReferenceImage {
   id: string;
   name: string;
@@ -62,6 +83,28 @@ export interface ReferenceImage {
   matchedSceneIndices?: number[];
   matchScore?: number;
   matchReason?: string;
+  sourceType?: "URL" | "UPLOAD";
+  sourceUrl?: string;
+  originalFileName?: string;
+  originalAssetUrl?: string;
+  normalizedAssetUrl?: string;
+  normalizationMethod?: string;
+  contentHash?: string;
+  mapping?: ReferenceMapping;
+  processingStatus?: ReferenceProcessingStatus;
+  failureReason?: string;
+  originalDimensions?: { width: number; height: number };
+  normalizedDimensions?: { width: number; height: number };
+  validationResult?: {
+    accessible: boolean;
+    validFormat: boolean;
+    validDimensions: boolean;
+    normalized: boolean;
+    relevant: boolean;
+    evaluationApproved: boolean;
+  };
+  finalSceneIds?: string[];
+  actualAnimationUsed?: string;
 }
 
 export type VisualRankingStatus = "ml_approved" | "deterministic_fallback" | "not_evaluated" | "rejected" | "failed";

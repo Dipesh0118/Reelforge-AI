@@ -115,6 +115,7 @@ export default function StudioPage() {
   const [auditionAudioUrl, setAuditionAudioUrl] = useState<string | null>(null);
   const [voiceSpeed, setVoiceSpeed] = useState<number>(1.0);
   const [referenceImages, setReferenceImages] = useState<ReferenceImage[]>([]);
+  const [refUrlInput, setRefUrlInput] = useState("");
   const [analyzingRefs, setAnalyzingRefs] = useState(false);
 
   const [suggestions, setSuggestions] = useState<IdeaSuggestion[]>([]);
@@ -407,6 +408,29 @@ export default function StudioPage() {
     const nextRefs = [...referenceImages, ...compressed].slice(0, 6);
     setReferenceImages(nextRefs);
     e.target.value = "";
+    // Normalize & hash uploaded references asynchronously in background without blocking
+    for (const item of compressed) {
+      fetch("/api/references/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: item.id,
+          name: item.name,
+          sourceType: "UPLOAD",
+          dataUrl: item.dataUrl,
+          mimeType: item.mimeType,
+          role: item.role,
+          mapping: item.mapping || { sceneIds: [], mode: "AUTO" },
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { reference?: ReferenceImage } | null) => {
+          if (d?.reference) {
+            setReferenceImages((prev) => prev.map((r) => (r.id === d.reference!.id ? { ...r, ...d.reference } : r)));
+          }
+        })
+        .catch(() => {});
+    }
 
     // Consult ML model to analyze uploaded image(s) and determine which scenes they fit best
     if (nextRefs.length > 0 && (ideaOrScript.trim() || activeProject?.scenes?.length)) {
@@ -1001,11 +1025,11 @@ export default function StudioPage() {
               </div>
             </div>
 
-            {/* Reference Images (Token-Optimized Client Compression) */}
+            {/* Reference Visuals (Optional — Pipeline unchanged when empty) */}
             <div className="space-y-2 rounded-xl border border-white/10 bg-obsidian/60 p-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-slate-200">
-                  Reference Images ({referenceImages.length}/6)
+                  Reference Visuals ({referenceImages.length}/6)
                   {analyzingRefs && <span className="ml-2 text-[10px] text-cyan-300">Analyzing via ML...</span>}
                 </span>
                 <label className="flex cursor-pointer items-center gap-1 rounded-md bg-white/10 px-2.5 py-1 text-[11px] font-medium text-neon hover:bg-white/20">
@@ -1021,26 +1045,149 @@ export default function StudioPage() {
                 </label>
               </div>
 
+              <div className="flex gap-1.5">
+                <input
+                  type="url"
+                  value={refUrlInput}
+                  onChange={(e) => setRefUrlInput(e.target.value)}
+                  placeholder="Optional image URL (https://...)..."
+                  className="flex-1 rounded-md border border-white/15 bg-panel px-2 py-1 text-[11px] text-white placeholder:text-slate-500"
+                />
+                <button
+                  type="button"
+                  disabled={!refUrlInput.trim() || referenceImages.length >= 6 || analyzingRefs}
+                  onClick={async () => {
+                    const url = refUrlInput.trim();
+                    if (!url) return;
+                    setAnalyzingRefs(true);
+                    try {
+                      const res = await fetch("/api/references/ingest", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          sourceType: "URL",
+                          sourceUrl: url,
+                          role: "subject",
+                          mapping: { sceneIds: [], mode: "AUTO" },
+                        }),
+                      });
+                      const data = (await res.json()) as { reference?: ReferenceImage };
+                      if (data.reference) {
+                        setReferenceImages((prev) => [...prev, data.reference!].slice(0, 6));
+                        setRefUrlInput("");
+                      }
+                    } finally {
+                      setAnalyzingRefs(false);
+                    }
+                  }}
+                  className="rounded-md border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40"
+                >
+                  Add URL
+                </button>
+              </div>
+
               {referenceImages.length === 0 ? (
                 <p className="text-[11px] text-slate-500">
-                  Attach photos of yourself, your product, or brand style to anchor the animations.
+                  Optional: attach or link images for specific scenes/timestamps. Unused or invalid refs fall back cleanly.
                 </p>
               ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  {referenceImages.map((ref) => (
-                    <div
-                      key={ref.id}
-                      className="relative overflow-hidden rounded-lg border border-white/15 bg-panel"
-                    >
-                      <img src={ref.dataUrl} alt={ref.name} className="h-20 w-full object-cover" />
-                      {ref.matchedSceneIndices && ref.matchedSceneIndices.length > 0 && (
-                        <div
-                          title={ref.matchReason || "ML scene assignment"}
-                          className="bg-cyan-950/90 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-cyan-300"
-                        >
-                          ML Fits: {ref.matchedSceneIndices.map((i) => `S${i + 1}`).join(", ")} ({Math.round(ref.matchScore || 0)}%)
+                <div className="grid grid-cols-2 gap-2">
+                  {referenceImages.map((ref) => {
+                    const previewSrc = ref.normalizedAssetUrl || ref.dataUrl;
+                    return (
+                      <div
+                        key={ref.id}
+                        className="relative overflow-hidden rounded-lg border border-white/15 bg-panel p-1.5 text-[10px]"
+                      >
+                        {previewSrc ? (
+                          <img src={previewSrc} alt={ref.name} className="mb-1 h-20 w-full rounded object-cover" />
+                        ) : (
+                          <div className="mb-1 flex h-20 w-full items-center justify-center rounded bg-black/40 text-[9px] text-rose-300">
+                            {ref.processingStatus || "NOT_READABLE"}
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate font-semibold text-slate-200">{ref.name}</span>
+                          <span
+                            className={`rounded px-1 py-0.5 text-[8px] font-bold ${
+                              ref.processingStatus === "USED" || ref.processingStatus === "READY"
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : ref.processingStatus === "NOT_READABLE" || ref.processingStatus === "REJECTED"
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-slate-700 text-slate-300"
+                            }`}
+                          >
+                            {ref.processingStatus || "READY"}
+                          </span>
                         </div>
-                      )}
+                        {ref.failureReason && (
+                          <div className="mt-0.5 truncate text-[9px] text-rose-300" title={ref.failureReason}>
+                            {ref.failureReason}
+                          </div>
+                        )}
+                        <div className="mt-1 grid grid-cols-2 gap-1">
+                          <select
+                            value={ref.mapping?.mode || "AUTO"}
+                            onChange={(e) => {
+                              const mode = e.target.value as NonNullable<ReferenceImage["mapping"]>["mode"];
+                              setReferenceImages((prev) =>
+                                prev.map((r) =>
+                                  r.id === ref.id
+                                    ? { ...r, mapping: { ...(r.mapping || { sceneIds: [] }), mode } }
+                                    : r
+                                )
+                              );
+                            }}
+                            className="rounded bg-obsidian px-1 py-0.5 text-[9px] text-slate-200"
+                          >
+                            <option value="AUTO">Auto Match</option>
+                            <option value="SCENE">Scene #</option>
+                            <option value="TIMESTAMP">Timestamp</option>
+                            <option value="BOTH">Both</option>
+                          </select>
+                          {(ref.mapping?.mode === "SCENE" || ref.mapping?.mode === "BOTH") && (
+                            <input
+                              type="text"
+                              placeholder="Scene # (e.g. 1)"
+                              value={(ref.mapping?.sceneIds || []).join(",")}
+                              onChange={(e) => {
+                                const ids = e.target.value.split(",").map((s) => s.trim()).filter(Boolean);
+                                setReferenceImages((prev) =>
+                                  prev.map((r) =>
+                                    r.id === ref.id
+                                      ? { ...r, mapping: { ...(r.mapping || { mode: "SCENE", sceneIds: [] }), sceneIds: ids } }
+                                      : r
+                                  )
+                                );
+                              }}
+                              className="rounded bg-obsidian px-1 py-0.5 text-[9px] text-white"
+                            />
+                          )}
+                          {(ref.mapping?.mode === "TIMESTAMP" || ref.mapping?.mode === "BOTH") && (
+                            <input
+                              type="text"
+                              placeholder="0-6s"
+                              onChange={(e) => {
+                                const [a, b] = e.target.value.split("-").map((n) => Number(n.replace(/[^0-9.]/g, "")));
+                                setReferenceImages((prev) =>
+                                  prev.map((r) =>
+                                    r.id === ref.id
+                                      ? {
+                                          ...r,
+                                          mapping: {
+                                            ...(r.mapping || { mode: "TIMESTAMP", sceneIds: [] }),
+                                            startTimeSec: Number.isFinite(a) ? a : undefined,
+                                            endTimeSec: Number.isFinite(b) ? b : undefined,
+                                          },
+                                        }
+                                      : r
+                                  )
+                                );
+                              }}
+                              className="rounded bg-obsidian px-1 py-0.5 text-[9px] text-white"
+                            />
+                          )}
+                        </div>
                       <select
                         value={ref.role}
                         onChange={(e) =>
@@ -1069,7 +1216,8 @@ export default function StudioPage() {
                         <Trash2 className="h-3 w-3" />
                       </button>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

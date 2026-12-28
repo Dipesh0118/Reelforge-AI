@@ -26,6 +26,7 @@ import { readDb, writeDb } from "@/lib/storage";
 import { buildCompactGenerationPrompt, computeGenerationHash, selectTopKCompactRules } from "@/lib/token-optimizer";
 import { attachWebVisualsToScenesWithAudit } from "@/lib/visual-fetcher";
 import { enforceAndMeasureVisualDiversity } from "@/lib/visual-diversity";
+import { resolveReferenceMappings, validateReferenceForScene } from "@/lib/reference-mapper";
 import { synthesizeProjectVoiceovers } from "@/lib/voiceover-engine";
 import type {
   AssetRecord,
@@ -550,6 +551,63 @@ export async function executeOrchestratedGeneration(
 
   if (jobId && getJobRecord(jobId)?.status === "CANCELLED") {
     throw new Error("Job was cancelled.");
+  }
+
+  // Optional Reference Visuals Validation & Mapping (no-op when referenceImages.length === 0)
+  if (referenceImages.length > 0) {
+    const resolved = resolveReferenceMappings(referenceImages, scenes);
+    for (const conflict of resolved.conflicts) {
+      pushExecLog({ stage: "PLANNING", message: `Reference mapping conflict: ${conflict}` });
+    }
+    for (let idx = 0; idx < scenes.length; idx++) {
+      const mappedRefId = resolved.sceneToRefId.get(idx) || scenes[idx].referenceImageId;
+      if (!mappedRefId) {
+        scenes[idx] = { ...scenes[idx], referenceImageId: null };
+        continue;
+      }
+      const refObj = referenceImages.find((r) => r.id === mappedRefId);
+      if (!refObj) {
+        scenes[idx] = { ...scenes[idx], referenceImageId: null };
+        continue;
+      }
+      const valRes = await validateReferenceForScene(refObj, scenes[idx]);
+      if (valRes.approved) {
+        const refAssetUrl = refObj.normalizedAssetUrl || refObj.dataUrl;
+        scenes[idx] = {
+          ...scenes[idx],
+          referenceImageId: refObj.id,
+          generatedImageUrl: refAssetUrl,
+          visualRankingStatus: "ml_approved",
+        };
+        refObj.processingStatus = "USED";
+        refObj.finalSceneIds = Array.from(new Set([...(refObj.finalSceneIds || []), scenes[idx].id]));
+        refObj.validationResult = {
+          accessible: true,
+          validFormat: true,
+          validDimensions: true,
+          normalized: Boolean(refObj.normalizedAssetUrl),
+          relevant: true,
+          evaluationApproved: true,
+        };
+        pushExecLog({
+          stage: "GENERATING",
+          sceneId: scenes[idx].id,
+          operation: "REUSE_REFERENCE",
+          message: `Reference '${refObj.name}' passed validation and is mapped to Scene #${idx + 1}.`,
+        });
+      } else {
+        scenes[idx] = { ...scenes[idx], referenceImageId: null };
+        if (refObj.processingStatus !== "NOT_READABLE") {
+          refObj.processingStatus = "REJECTED";
+        }
+        refObj.failureReason = valRes.reason;
+        pushExecLog({
+          stage: "GENERATING",
+          sceneId: scenes[idx].id,
+          message: `Reference '${refObj.name}' ignored for Scene #${idx + 1} (${valRes.reason}); continuing with standard pipeline.`,
+        });
+      }
+    }
   }
 
   // Stage 2: GENERATING — Execute visual providers + voice synthesis

@@ -310,6 +310,19 @@ def orchestrate_match_references(payload: dict[str, Any] = Body(...)) -> dict[st
     )
 
 
+@app.post("/api/v1/references/ingest", dependencies=[Depends(verify_service_token)])
+def ingest_reference(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from decision_engine.reference_ingestor import ingest_reference_visual
+
+    return ingest_reference_visual(
+        ref_id=str(payload.get("ref_id") or f"ref_{uuid.uuid4().hex[:8]}"),
+        base_dir=BASE_DIR,
+        source_type=str(payload.get("source_type") or "UPLOAD"),
+        source_url=payload.get("source_url"),
+        data_url=payload.get("data_url"),
+    )
+
+
 @app.post("/api/v1/retention", dependencies=[Depends(verify_service_token)])
 def record_retention(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     saved = retention_store.record_event(payload)
